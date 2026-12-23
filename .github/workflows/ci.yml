@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -130,7 +131,84 @@ jobs:
       - run: npx tauri android init --ci
       - run: node scripts/configure-android-manifest.mjs
       - run: npx tauri android build --apk --target aarch64
+      - name: Sign Android APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          RAW_APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n1)"
+          if [ -z "$RAW_APK" ]; then
+            echo "No APK found under src-tauri/gen/android/app/build/outputs/apk" >&2
+            exit 1
+          fi
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" aligned.apk
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
+            STORE_PASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          else
+            STORE_PASS="android"
+            KEY_ALIAS="androiddebugkey"
+            KEY_PASS="android"
+            keytool -genkeypair -v \
+              -keystore release.keystore \
+              -storepass "$STORE_PASS" \
+              -alias "$KEY_ALIAS" \
+              -keypass "$KEY_PASS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Duplicate Image Cleaner,O=OpenSource,C=US"
+          fi
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks release.keystore \
+            --ks-pass "pass:$STORE_PASS" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass "pass:$KEY_PASS" \
+            --out duplicate-image-cleaner-android-arm64.apk \
+            aligned.apk
+          "$BUILD_TOOLS/apksigner" verify duplicate-image-cleaner-android-arm64.apk
+          rm -f release.keystore aligned.apk
       - uses: actions/upload-artifact@v4
         with:
           name: duplicate-image-cleaner-android-arm64
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: duplicate-image-cleaner-android-arm64.apk
+
+  release:
+    name: Publish Release
+    needs: [windows, macos, linux, android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+      - name: Prepare release assets
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp release-artifacts/duplicate-image-cleaner-windows-x64/duplicate-image-cleaner.exe release-assets/duplicate-image-cleaner-windows-x64.exe
+          cp release-artifacts/duplicate-image-cleaner-macos/duplicate-image-cleaner-macos.zip release-assets/duplicate-image-cleaner-macos.zip
+          cp release-artifacts/duplicate-image-cleaner-linux-x64/duplicate-image-cleaner release-assets/duplicate-image-cleaner-linux-x64
+          chmod +x release-assets/duplicate-image-cleaner-linux-x64
+          cp release-artifacts/duplicate-image-cleaner-android-arm64/duplicate-image-cleaner-android-arm64.apk release-assets/duplicate-image-cleaner-android-arm64.apk
+          ls -lh release-assets
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber -R "${{ github.repository }}"
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "Duplicate Image Cleaner $TAG" \
+              --generate-notes \
+              -R "${{ github.repository }}"
+          fi
