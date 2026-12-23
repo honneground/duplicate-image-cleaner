@@ -26,6 +26,7 @@ let xml = fs.readFileSync(manifestPath, "utf8");
 const permissions = [
   '    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
   '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+  '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />',
   '    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />',
 ];
 
@@ -86,17 +87,28 @@ const pkgName = pkgMatch[1].trim();
 
 const mainActivityKt = `package ${pkgName}
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
+  private var webViewRef: WebView? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
 
@@ -125,8 +137,71 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
+    webViewRef = webView
     webView.overScrollMode = View.OVER_SCROLL_NEVER
     webView.addJavascriptInterface(SystemBarsBridge(), "AndroidSystemBars")
+  }
+
+  override fun onResume() {
+    super.onResume()
+    notifyStoragePermission()
+  }
+
+  @Suppress("DEPRECATION")
+  override fun onRequestPermissionsResult(
+    requestCode: Int,
+    permissions: Array<out String>,
+    grantResults: IntArray
+  ) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode == 1001) {
+      notifyStoragePermission()
+    }
+  }
+
+  private fun hasAllFilesAccess(): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      Environment.isExternalStorageManager()
+    } else {
+      ContextCompat.checkSelfPermission(
+        this,
+        Manifest.permission.WRITE_EXTERNAL_STORAGE
+      ) == PackageManager.PERMISSION_GRANTED
+    }
+  }
+
+  private fun openStorageAccessSettings() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      try {
+        val intent = Intent(
+          Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+          Uri.parse("package:$packageName")
+        )
+        startActivity(intent)
+      } catch (_: Exception) {
+        val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+        startActivity(fallback)
+      }
+    } else {
+      ActivityCompat.requestPermissions(
+        this,
+        arrayOf(
+          Manifest.permission.READ_EXTERNAL_STORAGE,
+          Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ),
+        1001
+      )
+    }
+  }
+
+  private fun notifyStoragePermission() {
+    val granted = hasAllFilesAccess()
+    runOnUiThread {
+      webViewRef?.evaluateJavascript(
+        "window.dispatchEvent(new CustomEvent('android-storage-permission',{detail:{granted:$granted}}));",
+        null
+      )
+    }
   }
 
   private fun applySystemBarStyle(surfaceHex: String, isDark: Boolean) {
@@ -145,6 +220,14 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun setTheme(surfaceHex: String, isDark: Boolean) {
       runOnUiThread { applySystemBarStyle(surfaceHex, isDark) }
+    }
+
+    @JavascriptInterface
+    fun hasStorageAccess(): Boolean = hasAllFilesAccess()
+
+    @JavascriptInterface
+    fun requestStorageAccess() {
+      runOnUiThread { openStorageAccessSettings() }
     }
   }
 }

@@ -10,6 +10,8 @@ declare global {
   interface Window {
     AndroidSystemBars?: {
       setTheme: (surfaceHex: string, isDark: boolean) => void;
+      hasStorageAccess?: () => boolean;
+      requestStorageAccess?: () => void;
     };
   }
 }

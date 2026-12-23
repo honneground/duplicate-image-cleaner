@@ -39,6 +39,7 @@ export type DirectoryListing = {
   current: string;
   parent: string | null;
   entries: { name: string; path: string }[];
+  image_count: number;
 };
 
 export function formatBytes(n: number): string {

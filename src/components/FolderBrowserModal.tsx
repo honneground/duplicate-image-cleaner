@@ -7,6 +7,8 @@ import type { DirectoryListing } from "../types.ts";
 type FolderBrowserModalProps = {
   title: string;
   suggestedFolders: string[];
+  storageGranted: boolean;
+  onRequestStorageAccess: () => void;
   onSelect: (path: string) => void;
   onClose: () => void;
 };
@@ -21,6 +23,8 @@ function labelForPreset(path: string): string {
 export function FolderBrowserModal({
   title,
   suggestedFolders,
+  storageGranted,
+  onRequestStorageAccess,
   onSelect,
   onClose,
 }: FolderBrowserModalProps) {
@@ -49,9 +53,31 @@ export function FolderBrowserModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (storageGranted) {
+      void loadDir(pathInput.trim() || initial);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageGranted]);
+
   return (
     <Modal ariaLabel={title} onClose={onClose}>
       <h2 className="dialog-title">{title}</h2>
+
+      {!storageGranted && (
+        <div className="permission-banner" role="alert">
+          <p className="permission-copy">
+            All files access is needed to browse and scan folders on Android.
+          </p>
+          <button
+            type="button"
+            className="m3-btn m3-btn-filled"
+            onClick={onRequestStorageAccess}
+          >
+            Grant access
+          </button>
+        </div>
+      )}
 
       {suggestedFolders.length > 0 && (
         <div className="browser-presets">
@@ -102,9 +128,7 @@ export function FolderBrowserModal({
           </button>
         )}
         {!loading && listing && listing.entries.length === 0 && !error && (
-          <div className="browser-empty">
-            No subfolders (on Android 11+, enable All files access in App Settings if folders are hidden)
-          </div>
+          <div className="browser-empty">No subfolders</div>
         )}
         {listing?.entries.map((entry) => (
           <button
@@ -118,6 +142,12 @@ export function FolderBrowserModal({
           </button>
         ))}
       </div>
+
+      {listing && storageGranted && (
+        <p className="browser-summary tabular">
+          {listing.image_count} {listing.image_count === 1 ? "image" : "images"} in this folder
+        </p>
+      )}
 
       <div className="dialog-actions">
         <button type="button" className="m3-btn m3-btn-text" onClick={onClose}>

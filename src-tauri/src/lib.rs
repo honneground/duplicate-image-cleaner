@@ -3,7 +3,7 @@ mod pixels;
 mod scanner;
 
 use cleaner::{execute_cleanup, CleanProgress, CleanupAction};
-use pixels::decode_image;
+use pixels::{decode_image, is_supported_extension};
 use scanner::{scan_folders, RootFolder, ScanOptions, ScanProgress, ScanReport, ScanSession};
 use serde::Serialize;
 use std::{
@@ -44,6 +44,7 @@ struct DirectoryListing {
     current: String,
     parent: Option<String>,
     entries: Vec<DirEntryInfo>,
+    image_count: usize,
 }
 
 static SESSION: Mutex<Option<ScanSession>> = Mutex::new(None);
@@ -102,11 +103,18 @@ fn list_subdirectories(path: String) -> Result<DirectoryListing, String> {
         .filter(|p| p != &current);
 
     let mut entries = Vec::new();
+    let mut image_count = 0usize;
     let reader = fs::read_dir(&target).map_err(|e| format!("Cannot read folder: {e}"))?;
     for item in reader.flatten() {
         let Ok(file_type) = item.file_type() else {
             continue;
         };
+        if file_type.is_file() {
+            if is_supported_extension(&item.path()) {
+                image_count += 1;
+            }
+            continue;
+        }
         if !file_type.is_dir() {
             continue;
         }
@@ -125,6 +133,7 @@ fn list_subdirectories(path: String) -> Result<DirectoryListing, String> {
         current,
         parent,
         entries,
+        image_count,
     })
 }
 

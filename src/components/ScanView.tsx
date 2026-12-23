@@ -16,12 +16,14 @@ type ScanViewProps = {
   roots: RootFolder[];
   compare: boolean;
   isMobile: boolean;
+  storageGranted: boolean;
   busy: boolean;
   onModeChange: (compare: boolean) => void;
   onAddPicker: (protect: boolean) => void;
   onAddPaths: (paths: string[]) => void;
   onShift: (index: number, delta: number) => void;
   onRemove: (path: string) => void;
+  onRequestStorageAccess: () => void;
   onStartScan: () => void;
 };
 
@@ -29,12 +31,14 @@ export function ScanView({
   roots,
   compare,
   isMobile,
+  storageGranted,
   busy,
   onModeChange,
   onAddPicker,
   onAddPaths,
   onShift,
   onRemove,
+  onRequestStorageAccess,
   onStartScan,
 }: ScanViewProps) {
   const [dragging, setDragging] = useState(false);
@@ -96,6 +100,21 @@ export function ScanView({
           ]}
         />
       </header>
+
+      {isMobile && !storageGranted && (
+        <div className="permission-banner" role="alert">
+          <p className="permission-copy">
+            All files access is needed to scan and remove photos on Android.
+          </p>
+          <button
+            type="button"
+            className="m3-btn m3-btn-filled"
+            onClick={onRequestStorageAccess}
+          >
+            Grant access
+          </button>
+        </div>
+      )}
 
       <section
         className={`scan-surface ${roots.length === 0 ? "is-empty" : "has-items"} ${

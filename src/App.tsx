@@ -69,6 +69,44 @@ export function App() {
   } | null>(null);
   const [pruneEmpty, setPruneEmpty] = useState(false);
   const [browserReq, setBrowserReq] = useState<BrowserRequest | null>(null);
+  const [storageGranted, setStorageGranted] = useState(() =>
+    typeof window !== "undefined" ? (window.AndroidSystemBars?.hasStorageAccess?.() ?? true) : true
+  );
+
+  const syncStoragePermission = useCallback(() => {
+    const check = window.AndroidSystemBars?.hasStorageAccess;
+    if (check) {
+      setStorageGranted(Boolean(check()));
+    }
+  }, []);
+
+  const requestStorageAccess = useCallback(() => {
+    window.AndroidSystemBars?.requestStorageAccess?.();
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPermEvent = (e: Event) => {
+      const detail = (e as CustomEvent<{ granted?: boolean }>).detail;
+      if (typeof detail?.granted === "boolean") {
+        setStorageGranted(detail.granted);
+      } else {
+        syncStoragePermission();
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") syncStoragePermission();
+    };
+    window.addEventListener("android-storage-permission", onPermEvent);
+    window.addEventListener("focus", syncStoragePermission);
+    document.addEventListener("visibilitychange", onVisible);
+    syncStoragePermission();
+    return () => {
+      window.removeEventListener("android-storage-permission", onPermEvent);
+      window.removeEventListener("focus", syncStoragePermission);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [syncStoragePermission]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
@@ -205,6 +243,11 @@ export function App() {
   }
 
   async function handleScan() {
+    if (platform.is_mobile && !storageGranted) {
+      showNotice("Grant All files access first to scan photos");
+      requestStorageAccess();
+      return;
+    }
     setBusy(true);
     setProgress({ phase: "Finding images", done: 0, total: 0 });
     try {
@@ -319,12 +362,14 @@ export function App() {
               roots={roots}
               compare={compare}
               isMobile={platform.is_mobile}
+              storageGranted={storageGranted}
               busy={busy}
               onModeChange={setCompare}
               onAddPicker={addViaPicker}
               onAddPaths={(paths) => addRootPaths(paths, false)}
               onShift={shiftRoot}
               onRemove={(path) => setRoots((prev) => prev.filter((r) => r.path !== path))}
+              onRequestStorageAccess={requestStorageAccess}
               onStartScan={handleScan}
             />
           )}
@@ -522,6 +567,8 @@ export function App() {
         <FolderBrowserModal
           title={browserReq.title}
           suggestedFolders={platform.suggested_folders}
+          storageGranted={storageGranted}
+          onRequestStorageAccess={requestStorageAccess}
           onClose={() => setBrowserReq(null)}
           onSelect={(selected) => {
             const cb = browserReq.onSelect;
