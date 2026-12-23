@@ -1,46 +1,35 @@
 # Duplicate Image Cleaner
 
-Find images with identical pixels across folders. Review which copies to keep, protect an existing library and move only the files you select. Scans run locally without an account or a persistent index.
+Find and safely remove images with identical decoded pixels across folders. Review which copies to keep, protect an existing library, and choose whether to send duplicates to Trash, delete them permanently, or move them to a quarantine folder. Runs completely offline without an account or a persistent index.
 
-## Run the desktop app
+## Platforms
 
-The Qt edition has been tested on Windows with Python 3.12, PyQt6, Pillow and ImageMagick 7 Q16. Install ImageMagick with the `magick` command on your PATH. Then run these commands in the project directory.
+Built with **Tauri 2**, **Rust**, **React 19**, and **TypeScript** with zero external runtime dependencies (no Python or ImageMagick required):
 
-```sh
-python -m pip install -r requirements.txt
-python app.py
-```
+- **Windows** (native desktop build & WebView2)
+- **macOS** (native desktop build & WKWebView, `.app` bundle via CI)
+- **Linux** (native desktop build & WebKitGTK 4.1)
+- **Android** (`minSdkVersion 24`, responsive bottom navigation bar, in-app folder browser, `arm64` APK via CI)
 
-Windows users can also launch `duplicate-image-cleaner.cmd`. Running `python build_windows.py` with 64-bit Windows Python and pip creates a launcher tied to that interpreter. Rebuild after editing the source. The executable depends on local packages and is excluded from Git.
+See [tauri/README.md](tauri/README.md) for platform build instructions. An earlier Python + PyQt6 reference prototype remains in the root directory.
 
-The [Tauri client](tauri/README.md) is experimental. It uses React, TypeScript and Rust. Its selection tests run independently of the native build. The Rust application has not yet been compiled or verified here.
+## Features
 
-## Choose a scan
-
-- **Find duplicates** searches within and across folders. Drop folders into the Qt window or choose them from disk. Subfolders are included.
-- **Compare folders** protects every reference library. Only target files that match a protected photo can be moved. Choose non-overlapping roots.
-
-## Review the results
-
-1. **Keep First by Name** keeps `24.jpg` over `42.jpg` and `2.jpg` over `10.jpg`. Other rules use reverse natural order, modification time or folder priority. The first folder has the highest priority.
-2. Checked copies are marked **Move**. Select a photo and choose **Keep only this copy** to swap the keeper in its group. Uncheck more copies to keep them. **Undo** restores earlier selections before cleanup.
-3. Search by name or path to view an entire matching group. **Review changes** includes every selected file, even those hidden by the search.
-4. Move copies to the system trash or a separate folder. Files are rechecked before moving. Name collisions receive numeric suffixes. Optional empty-folder removal permanently removes only emptied subfolders along the moved files’ paths.
-5. Check **Activity** for skipped files. Cancellation leaves completed moves in place. Scan again to refresh results.
-
-The interface follows the system color scheme. The Material 3 Expressive design uses grouped controls, tonal surfaces and explicit action labels.
-
-## Matching limits
-
-The Qt client compares oriented RGBA16 pixels and dimensions across frames, ignoring animation timing. Pixel equality can hide differences in metadata or original sensor data. RAW and HEIC support depends on available ImageMagick delegates. Unsupported files, including 16-bit animated PNGs, are skipped. The preview shows the first frame.
-
-Keep backups and avoid editing files during cleanup. For valuable originals, move copies into a review folder first. Moves across multiple paths are not atomic.
+- **Exact pixel matching**: Compares oriented RGBA16 decoded pixels and dimensions across animation frames (JPG, PNG, 16-bit PNG, 8-bit APNG, GIF, WebP, BMP, TIFF), ignoring filenames, metadata, file sizes, encoding formats, and animation timing.
+- **Two scan modes**:
+  - **Duplicates** searches within and across folders (optionally including subfolders).
+  - **Compare** locks protected reference libraries so only matching target files can be removed.
+- **Retention & review controls**: Natural filename order (`24.jpg` over `42.jpg`, `2.png` over `10.png`), reverse order, oldest/newest modified time, folder priority, or manual selection. Supports **Keep only this**, **Undo**, search filtering, first-frame preview with true aspect ratio, and **Open folder** on desktop.
+- **Explicit cleanup actions**: Choose **Trash** (desktop, never falls back to permanent delete), **Delete** (permanent removal), or **Folder** (move to a separate quarantine folder with collision numbering), plus optional empty-subfolder pruning. Every match is rechecked before removal.
+- **Material 3 Expressive UI**: Dynamic HCT tonal palettes via `@material/material-color-utilities` (2025 spec), Light / System / Dark theme switching (syncing native window title bar on desktop), responsive navigation rail / mobile bottom bar, and smooth expressive motion.
 
 ## Tests
 
 ```sh
-python -m unittest -v
-node --test tauri/rules.test.mjs
+cd tauri
+npm test
+npm run build
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-Use Node.js 24 for the selection tests. Desktop tests use temporary images. They cover changes after scanning, protected libraries, cancellation, name collisions, animation frames, orientation, high-precision pixels and selection controls. Successful system trash operations and real camera RAW or HEIC files still need testing.
+Keep backups of irreplaceable originals and review matches before removing files.

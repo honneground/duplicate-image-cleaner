@@ -1,120 +1,214 @@
-use anyhow::{ensure,Result};
-use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
-use std::{io::{BufReader,Cursor},path::Path,fs::File};
+use anyhow::{anyhow, ensure, Result};
 use base64::Engine;
+use image::{
+    metadata::Orientation, AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader,
+};
+use std::{
+    fs::File,
+    io::{BufReader, Cursor},
+    path::Path,
+};
 
-pub struct Pixels {
-    pub width:u32, pub height:u32, pub data:Vec<u8>
+/// Upper bound on decoded RGBA16 pixel data held in memory per image.
+pub const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
+
+/// File extensions supported natively in v1 (zero external dependencies).
+pub const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "jpe", "jfif", "png", "apng", "gif", "webp", "bmp", "tif", "tiff",
+];
+
+pub fn is_supported_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|ext| {
+            let lower = ext.to_ascii_lowercase();
+            SUPPORTED_EXTENSIONS.iter().any(|&s| s == lower)
+        })
+        .unwrap_or(false)
 }
 
-impl Pixels {
-    fn push(&mut self, im:DynamicImage) -> Result<()> {
-        let (w,h)=(im.width(),im.height());
-        ensure!(w>0 && h>0 && self.data.len() as u64+8+8*w as u64*h as u64<=512*1024*1024,"Decoded image exceeds memory limit");
-        if self.data.is_empty(){ self.width=w; self.height=h; }
-        self.data.extend(w.to_le_bytes());
-        self.data.extend(h.to_le_bytes());
-        for n in im.into_rgba16().into_raw(){self.data.extend(n.to_le_bytes());}
+/// Canonical RGBA16 frame sequence with orientation already applied.
+/// Layout: repeated `[width: u32 LE][height: u32 LE][rgba16 pixels LE...]`.
+/// Playback timing is intentionally excluded so identical frame sequences match.
+#[derive(Debug, Clone)]
+pub struct DecodedImage {
+    pub width: u32,
+    pub height: u32,
+    pub frame_count: u32,
+    pub data: Vec<u8>,
+}
+
+impl DecodedImage {
+    fn new() -> Self {
+        Self {
+            width: 0,
+            height: 0,
+            frame_count: 0,
+            data: Vec::new(),
+        }
+    }
+
+    fn push_frame(&mut self, image: DynamicImage) -> Result<()> {
+        let (w, h) = (image.width(), image.height());
+        ensure!(w > 0 && h > 0, "Image has zero dimension");
+
+        let pixel_bytes = (w as u64)
+            .checked_mul(h as u64)
+            .and_then(|px| px.checked_mul(8))
+            .ok_or_else(|| anyhow!("Image dimensions overflow memory budget"))?;
+        let frame_total = pixel_bytes
+            .checked_add(8)
+            .ok_or_else(|| anyhow!("Image frame size overflow"))?;
+        let next_len = (self.data.len() as u64)
+            .checked_add(frame_total)
+            .ok_or_else(|| anyhow!("Decoded image size overflow"))?;
+        ensure!(
+            next_len <= MAX_DECODED_BYTES,
+            "Decoded image exceeds 512 MiB memory limit"
+        );
+
+        if self.frame_count == 0 {
+            self.width = w;
+            self.height = h;
+        }
+        self.frame_count += 1;
+
+        self.data.reserve(frame_total as usize);
+        self.data.extend_from_slice(&w.to_le_bytes());
+        self.data.extend_from_slice(&h.to_le_bytes());
+        for sample in image.into_rgba16().into_raw() {
+            self.data.extend_from_slice(&sample.to_le_bytes());
+        }
         Ok(())
     }
-    pub fn thumbnail(&self)->Result<String>{
-        let n=self.width as usize*self.height as usize*8;
-        let rgba=self.data[8..8+n].chunks_exact(2).map(|x|x[1]).collect::<Vec<u8>>();
-        let buf=image::RgbaImage::from_raw(self.width,self.height,rgba).unwrap();
-        let mut out=Cursor::new(Vec::new());
-        DynamicImage::ImageRgba8(buf).thumbnail(560,420).write_to(&mut out,ImageFormat::Png)?;
-        Ok(format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(out.into_inner())))
+
+    pub fn hash(&self) -> blake3::Hash {
+        blake3::hash(&self.data)
+    }
+
+    /// Encode the first frame as a bounded PNG data URL for previewing.
+    pub fn first_frame_thumbnail(&self, max_w: u32, max_h: u32) -> Result<String> {
+        ensure!(self.frame_count > 0, "Empty image");
+        let byte_len = (self.width as usize)
+            .checked_mul(self.height as usize)
+            .and_then(|px| px.checked_mul(8))
+            .ok_or_else(|| anyhow!("Thumbnail dimensions overflow"))?;
+        ensure!(self.data.len() >= 8 + byte_len, "Corrupt frame buffer");
+
+        // Downsample little-endian u16 samples to 8-bit by taking the high byte.
+        let rgba8: Vec<u8> = self.data[8..8 + byte_len]
+            .chunks_exact(2)
+            .map(|pair| pair[1])
+            .collect();
+        let buffer = image::RgbaImage::from_raw(self.width, self.height, rgba8)
+            .ok_or_else(|| anyhow!("Failed to construct preview image"))?;
+
+        let mut png_bytes = Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(buffer)
+            .thumbnail(max_w, max_h)
+            .write_to(&mut png_bytes, ImageFormat::Png)?;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(png_bytes.into_inner());
+        Ok(format!("data:image/png;base64,{encoded}"))
     }
 }
 
-pub fn decode(path:&Path)->Result<Pixels>{
-    let mut out=Pixels{width:0,height:0,data:Vec::new()};
-    let reader=ImageReader::new(BufReader::new(File::open(path)?)).with_guessed_format()?;
-    let open=||File::open(path).map(BufReader::new);
-    macro_rules! frames {
-        ($anim:expr,$orientation:expr)=>{{
-            for frame in $anim.into_frames(){
-                let mut im=DynamicImage::ImageRgba8(frame?.into_buffer());
-                im.apply_orientation($orientation);
-                out.push(im)?;
-            }
-        }}
+fn open_buf(path: &Path) -> Result<BufReader<File>> {
+    Ok(BufReader::new(File::open(path)?))
+}
+
+fn decode_frames<'a, D: AnimationDecoder<'a>>(
+    decoder: D,
+    orientation: Orientation,
+    out: &mut DecodedImage,
+) -> Result<()> {
+    for frame_result in decoder.into_frames() {
+        let mut frame = DynamicImage::ImageRgba8(frame_result?.into_buffer());
+        frame.apply_orientation(orientation);
+        out.push_frame(frame)?;
     }
-    match reader.format(){
-        Some(ImageFormat::Gif)=>{
-            let d=image::codecs::gif::GifDecoder::new(open()?)?;
-            frames!(d,image::metadata::Orientation::NoTransforms);
+    Ok(())
+}
+
+/// Decode a supported image file into an oriented RGBA16 frame sequence.
+pub fn decode_image(path: &Path) -> Result<DecodedImage> {
+    let reader = ImageReader::new(open_buf(path)?).with_guessed_format()?;
+    let format = reader
+        .format()
+        .ok_or_else(|| anyhow!("Unrecognized image format"))?;
+
+    let mut out = DecodedImage::new();
+
+    match format {
+        ImageFormat::Gif => {
+            let decoder = image::codecs::gif::GifDecoder::new(open_buf(path)?)?;
+            decode_frames(decoder, Orientation::NoTransforms, &mut out)?;
         }
-        Some(ImageFormat::Png)=>{
-            let mut d=image::codecs::png::PngDecoder::new(open()?)?;
-            let o=d.orientation()?;
-            if d.is_apng()?{
-                ensure!(d.color_type().bytes_per_pixel()<=d.color_type().channel_count(),"16-bit APNG unsupported");
-                frames!(d.apng()?,o);
-            }else{
-                let mut im=DynamicImage::from_decoder(d)?;
-                im.apply_orientation(o);
-                out.push(im)?;
+        ImageFormat::Png => {
+            let mut decoder = image::codecs::png::PngDecoder::new(open_buf(path)?)?;
+            let orientation = decoder.orientation()?;
+            if decoder.is_apng()? {
+                let ct = decoder.color_type();
+                ensure!(
+                    ct.bytes_per_pixel() <= ct.channel_count(),
+                    "16-bit animated PNG is not supported"
+                );
+                decode_frames(decoder.apng()?, orientation, &mut out)?;
+            } else {
+                let mut img = DynamicImage::from_decoder(decoder)?;
+                img.apply_orientation(orientation);
+                out.push_frame(img)?;
             }
         }
-        Some(ImageFormat::WebP)=>{
-            let mut d=image::codecs::webp::WebPDecoder::new(open()?)?;
-            let o=d.orientation()?;
-            if d.has_animation(){frames!(d,o);}
-            else{
-                let mut im=DynamicImage::from_decoder(d)?;
-                im.apply_orientation(o);
-                out.push(im)?;
+        ImageFormat::WebP => {
+            let mut decoder = image::codecs::webp::WebPDecoder::new(open_buf(path)?)?;
+            let orientation = decoder.orientation()?;
+            if decoder.has_animation() {
+                decode_frames(decoder, orientation, &mut out)?;
+            } else {
+                let mut img = DynamicImage::from_decoder(decoder)?;
+                img.apply_orientation(orientation);
+                out.push_frame(img)?;
             }
         }
-        Some(ImageFormat::Bmp)|Some(ImageFormat::Jpeg)=>{
-            let mut d=reader.into_decoder()?;
-            let o=d.orientation()?;
-            let mut im=DynamicImage::from_decoder(d)?;
-            im.apply_orientation(o);
-            out.push(im)?;
+        ImageFormat::Jpeg | ImageFormat::Bmp | ImageFormat::Tiff => {
+            let mut decoder = reader.into_decoder()?;
+            let orientation = decoder.orientation()?;
+            let mut img = DynamicImage::from_decoder(decoder)?;
+            img.apply_orientation(orientation);
+            out.push_frame(img)?;
         }
-        _=>{
-            // Preserve frame boundaries for delegate formats by exporting a PAM sequence.
-            let mut cmd=std::process::Command::new("magick");
-            #[cfg(windows)] {
-                use std::os::windows::process::CommandExt;
-                cmd.creation_flags(0x08000000);
-            }
-            let native=path.to_str().ok_or_else(||anyhow::anyhow!("Invalid path"))?;
-            #[cfg(windows)]
-            let native=native.strip_prefix(r"\\?\").filter(|s|s.as_bytes().get(1)==Some(&b':')).unwrap_or(native);
-            let output=cmd.args(["-limit","memory","384MiB","-limit","disk","2GiB","-regard-warnings",native,"-coalesce","-auto-orient","+repage","-colorspace","sRGB","-alpha","on","-type","TrueColorAlpha","-depth","16","pam:-"]).output()?;
-            ensure!(output.status.success(),"ImageMagick could not decode this file");
-            let mut input=&output.stdout[..];
-            while !input.is_empty(){
-                let end=input.windows(7).position(|x|x==b"ENDHDR\n").ok_or_else(||anyhow::anyhow!("Missing PAM header"))?+7;
-                let header=std::str::from_utf8(&input[..end])?;
-                let field=|prefix:&str|->Result<u32>{ Ok(header.lines().find_map(|s|s.strip_prefix(prefix)).ok_or_else(||anyhow::anyhow!("Bad header"))?.parse()?) };
-                let (w,h)=(field("WIDTH ")?,field("HEIGHT ")?);
-                ensure!(field("MAXVAL ")?==65535 && field("DEPTH ")?==4 && w>0 && h>0,"Unexpected sample depth");
-                let n=usize::try_from(w as u64*h as u64)?.checked_mul(8).ok_or_else(||anyhow::anyhow!("Image too large"))?;
-                ensure!(n<=input.len()-end && n+out.data.len()<=512*1024*1024,"Invalid or oversized image");
-                if out.data.is_empty(){out.width=w;out.height=h;}
-                out.data.extend(w.to_le_bytes());
-                out.data.extend(h.to_le_bytes());
-                for pair in input[end..end+n].chunks_exact(2){out.data.extend([pair[1],pair[0]]);}
-                input=&input[end+n..];
-            }
+        other => {
+            return Err(anyhow!("Unsupported format in v1: {other:?}"));
         }
     }
-    ensure!(!out.data.is_empty(),"Empty image");
+
+    ensure!(out.frame_count > 0 && !out.data.is_empty(), "Empty image");
     Ok(out)
 }
 
 #[cfg(test)]
-mod tests{
+mod tests {
     use super::*;
+    use image::{ImageBuffer, Rgba};
+
     #[test]
-    fn samples_and_shape(){
-        let make=|w,h,n|{let mut p=Pixels{width:0,height:0,data:vec![]};
-            p.push(DynamicImage::ImageRgba16(image::ImageBuffer::from_pixel(w,h,image::Rgba([n,1,2,65535])))).unwrap();p.data};
-        assert_ne!(make(1,2,10),make(1,2,11));
-        assert_ne!(make(1,2,10),make(2,1,10));
+    fn distinguishes_sample_values_and_dimensions() {
+        let build = |w, h, value| {
+            let mut img = DecodedImage::new();
+            let buf: ImageBuffer<Rgba<u16>, Vec<u16>> =
+                ImageBuffer::from_pixel(w, h, Rgba([value, 100, 200, 65535]));
+            img.push_frame(DynamicImage::ImageRgba16(buf)).unwrap();
+            img.data
+        };
+        assert_ne!(build(2, 3, 256), build(2, 3, 257));
+        assert_ne!(build(2, 3, 256), build(3, 2, 256));
+    }
+
+    #[test]
+    fn extension_check_is_case_insensitive() {
+        assert!(is_supported_extension(Path::new("IMG_001.JPG")));
+        assert!(is_supported_extension(Path::new("scan.TiFf")));
+        assert!(!is_supported_extension(Path::new("notes.txt")));
+        assert!(!is_supported_extension(Path::new("no_extension")));
     }
 }

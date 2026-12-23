@@ -10,7 +10,9 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@material/material-color-utilities": "^0.4.0",
     "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "react": "^19",
     "react-dom": "^19"
   },
@@ -18,7 +20,7 @@
     "@tauri-apps/cli": "^2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "vite": "^7",
-    "typescript": "^5.9"
+    "typescript": "^5.9",
+    "vite": "^7"
   }
 }

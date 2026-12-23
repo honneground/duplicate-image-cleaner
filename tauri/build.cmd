@@ -14,7 +14,7 @@ call npm.cmd run tauri -- build --no-bundle || goto failed
 echo Built src-tauri\target\release\duplicate-image-cleaner.exe
 exit /b 0
 :prerequisites
-echo Requires Rust stable MSVC, Cargo, Node.js 24 and npm. See README.md.
+echo Requires Rust stable MSVC, Cargo, Node.js 22+ and npm. See README.md.
 :failed
-echo Build stopped. The original DuplicateImageCleaner.exe was not changed.
+echo Build stopped.
 exit /b 1

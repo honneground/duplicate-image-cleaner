@@ -1,0 +1,195 @@
+import { CheckIcon, FolderOpenIcon } from "./Icons.tsx";
+import { SegmentedControl } from "./SegmentedControl.tsx";
+import { Switch } from "./Switch.tsx";
+import { rules } from "../rules.ts";
+import { DEFAULT_SETTINGS, FORMAT_GROUPS, type AppSettings, type CleanupMode } from "../settings.ts";
+import { SEED_PRESETS, type ThemeMode } from "../theme.ts";
+import { formatPath } from "../types.ts";
+
+type SettingsViewProps = {
+  settings: AppSettings;
+  supportsTrash: boolean;
+  onChange: (next: AppSettings) => void;
+  onPickDestination: () => void;
+};
+
+export function SettingsView({
+  settings,
+  supportsTrash,
+  onChange,
+  onPickDestination,
+}: SettingsViewProps) {
+  function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
+    onChange({ ...settings, [key]: value });
+  }
+
+  function toggleFormat(id: string) {
+    const exists = settings.enabledFormats.includes(id);
+    if (exists && settings.enabledFormats.length === 1) return;
+    const next = exists
+      ? settings.enabledFormats.filter((x) => x !== id)
+      : [...settings.enabledFormats, id];
+    update("enabledFormats", next);
+  }
+
+  return (
+    <div className="view">
+      <header className="view-header">
+        <h1 className="view-title">Settings</h1>
+        <button
+          type="button"
+          className="m3-btn m3-btn-text"
+          onClick={() => onChange({ ...DEFAULT_SETTINGS })}
+        >
+          Reset
+        </button>
+      </header>
+
+      <div className="settings-scroll">
+        <section className="settings-group">
+          <h2 className="settings-heading">Appearance</h2>
+
+          <div className="setting-row">
+            <span className="setting-title">Theme</span>
+            <SegmentedControl
+              ariaLabel="Theme mode"
+              value={settings.themeMode}
+              onChange={(mode) => update("themeMode", mode as ThemeMode)}
+              options={[
+                { label: "Light", value: "light" },
+                { label: "System", value: "system" },
+                { label: "Dark", value: "dark" },
+              ]}
+            />
+          </div>
+
+          <div className="setting-row">
+            <span className="setting-title">Accent</span>
+            <div className="swatch-row" role="radiogroup" aria-label="Accent color">
+              {SEED_PRESETS.map((preset) => {
+                const selected = settings.seedColor.toLowerCase() === preset.hex.toLowerCase();
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    aria-label={preset.label}
+                    title={preset.label}
+                    className={`swatch ${selected ? "is-selected" : ""}`}
+                    style={{ background: preset.hex }}
+                    onClick={() => update("seedColor", preset.hex)}
+                  >
+                    {selected && <CheckIcon className="swatch-check" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        <section className="settings-group">
+          <h2 className="settings-heading">Scanning</h2>
+
+          <div className="setting-row">
+            <span className="setting-title">Include subfolders</span>
+            <Switch
+              checked={settings.includeSubfolders}
+              ariaLabel="Include subfolders"
+              onChange={(val) => update("includeSubfolders", val)}
+            />
+          </div>
+
+          <div className="setting-row is-wrap">
+            <span className="setting-title">Formats</span>
+            <div className="filter-chips" role="group" aria-label="Enabled formats">
+              {FORMAT_GROUPS.map((group) => {
+                const active = settings.enabledFormats.includes(group.id);
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    className={`m3-filter-chip ${active ? "is-selected" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => toggleFormat(group.id)}
+                  >
+                    {active && <CheckIcon className="chip-glyph" />}
+                    {group.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        <section className="settings-group">
+          <h2 className="settings-heading">Cleanup</h2>
+
+          <div className="setting-row">
+            <span className="setting-title">Default rule</span>
+            <select
+              className="m3-select"
+              aria-label="Default retention rule"
+              value={settings.defaultRule}
+              onChange={(e) => update("defaultRule", Number(e.target.value))}
+            >
+              {rules.map((label, idx) => (
+                <option key={label} value={idx}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="setting-row is-wrap">
+            <span className="setting-title">Cleanup action</span>
+            <SegmentedControl
+              ariaLabel="Default cleanup action"
+              value={
+                !supportsTrash && settings.defaultCleanupMode === "trash"
+                  ? "permanent"
+                  : settings.defaultCleanupMode
+              }
+              onChange={(mode) => update("defaultCleanupMode", mode as CleanupMode)}
+              options={
+                supportsTrash
+                  ? [
+                      { label: "Trash", value: "trash" },
+                      { label: "Delete", value: "permanent" },
+                      { label: "Folder", value: "folder" },
+                    ]
+                  : [
+                      { label: "Delete", value: "permanent" },
+                      { label: "Folder", value: "folder" },
+                    ]
+              }
+            />
+          </div>
+
+          {settings.defaultCleanupMode === "folder" && (
+            <div className="setting-row setting-subrow">
+              <div className="setting-copy">
+                <span className="setting-sub" title={settings.defaultDestination ? formatPath(settings.defaultDestination) : undefined}>
+                  {settings.defaultDestination ? formatPath(settings.defaultDestination) : "No folder selected"}
+                </span>
+              </div>
+              <button type="button" className="m3-btn m3-btn-outlined" onClick={onPickDestination}>
+                <FolderOpenIcon className="btn-glyph" />
+                Choose folder…
+              </button>
+            </div>
+          )}
+
+          <div className="setting-row">
+            <span className="setting-title">Remove empty subfolders</span>
+            <Switch
+              checked={settings.defaultPruneEmpty}
+              ariaLabel="Remove empty subfolders by default"
+              onChange={(val) => update("defaultPruneEmpty", val)}
+            />
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

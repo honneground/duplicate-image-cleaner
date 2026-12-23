@@ -9,10 +9,19 @@ tauri/dist/
 
 # Rust / Tauri
 tauri/src-tauri/target/
+tauri/src-tauri/gen/
 
 # Built binaries / archives
 *.exe
+*.apk
+*.aab
+*.dmg
+*.AppImage
+*.deb
 *.zip
+
+# Local test data
+demo/
 
 # OS / editor
 .DS_Store
