@@ -1,15 +1,10 @@
-# Python
-.venv/
-__pycache__/
-*.py[cod]
-
 # Node / frontend
 node_modules/
-tauri/dist/
+dist/
 
 # Rust / Tauri
-tauri/src-tauri/target/
-tauri/src-tauri/gen/
+src-tauri/target/
+src-tauri/gen/
 
 # Built binaries / archives
 *.exe

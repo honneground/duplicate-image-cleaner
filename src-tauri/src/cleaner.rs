@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn demo_folder_end_to_end_if_present() -> Result<()> {
-        let demo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../demo");
+        let demo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../demo");
         if !demo.join("source").is_dir() {
             return Ok(());
         }
