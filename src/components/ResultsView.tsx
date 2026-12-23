@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   CheckIcon,
   CloseIcon,
@@ -6,6 +7,7 @@ import {
   TrashIcon,
   UndoIcon,
 } from "./Icons.tsx";
+import { Modal } from "./Modal.tsx";
 import { keepOnly, rules, toggle, type Photo } from "../rules.ts";
 import { formatBytes, formatDate, formatPath, formatWrappablePath } from "../types.ts";
 
@@ -50,6 +52,23 @@ export function ResultsView({
   onOpenFolder,
   onReviewChanges,
 }: ResultsViewProps) {
+  const [isCompact, setIsCompact] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 760px)").matches : false
+  );
+  const [sheetOpen, setSheetOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 760px)");
+    const listener = (e: MediaQueryListEvent) => {
+      setIsCompact(e.matches);
+      if (!e.matches) setSheetOpen(false);
+    };
+    setIsCompact(mq.matches);
+    mq.addEventListener("change", listener);
+    return () => mq.removeEventListener("change", listener);
+  }, []);
+
   const groupBytes = (g: Photo[]) => g.reduce((sum, p) => sum + (checked.has(p.id) ? p.size : 0), 0);
   const sortKey = (g: Photo[]) => {
     if (sort === 0) return g.length;
@@ -65,6 +84,90 @@ export function ResultsView({
 
   const activeGroup = filtered.find((g) => g.some((p) => p.id === activePhoto?.id));
   const totalBytes = ordered.flat().reduce((sum, p) => sum + (checked.has(p.id) ? p.size : 0), 0);
+
+  const renderInspectorContent = () => {
+    if (!activePhoto) return null;
+    return (
+      <>
+        <div className="preview-stage">
+          {preview && preview !== "error" ? (
+            <img src={preview} alt={activePhoto.name} />
+          ) : (
+            <span className="muted-sm">
+              {preview === "error" ? "No preview" : "Loading…"}
+            </span>
+          )}
+        </div>
+
+        <div className="inspector-body">
+          <div className="inspector-title-row">
+            <h2 className="inspector-title">{activePhoto.name}</h2>
+            {activePhoto.frames && activePhoto.frames > 1 && (
+              <span className="m3-tag">{activePhoto.frames}f</span>
+            )}
+          </div>
+
+          <div className="inspector-stats tabular">
+            {activePhoto.width} × {activePhoto.height} · {formatBytes(activePhoto.size)}
+          </div>
+
+          <dl className="inspector-meta">
+            <div>
+              <dt>Path</dt>
+              <dd className="path-wrap" title={formatPath(activePhoto.path)}>
+                {formatWrappablePath(activePhoto.path)}
+              </dd>
+            </div>
+            <div className="meta-pair">
+              <div>
+                <dt>Created</dt>
+                <dd>{formatDate(activePhoto.created)}</dd>
+              </div>
+              <div>
+                <dt>Modified</dt>
+                <dd>{formatDate(activePhoto.modified)}</dd>
+              </div>
+            </div>
+          </dl>
+
+          <div className="inspector-actions">
+            {supportsOpenFolder && (
+              <button
+                type="button"
+                className="m3-btn m3-btn-tonal full-w"
+                onClick={() => onOpenFolder(activePhoto.path)}
+              >
+                <FolderOpenIcon className="btn-glyph" />
+                Open folder
+              </button>
+            )}
+            {!compare && activeGroup && (
+              <button
+                type="button"
+                className="m3-btn m3-btn-filled full-w"
+                onClick={() => {
+                  onSelectionChange(keepOnly(activeGroup, activePhoto, checked));
+                  if (isCompact) setSheetOpen(false);
+                }}
+              >
+                <CheckIcon className="btn-glyph" />
+                Keep only this
+              </button>
+            )}
+            {isCompact && (
+              <button
+                type="button"
+                className="m3-btn m3-btn-text full-w"
+                onClick={() => setSheetOpen(false)}
+              >
+                Close
+              </button>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  };
 
   return (
     <div className="view">
@@ -189,7 +292,10 @@ export function ResultsView({
                     <button
                       type="button"
                       className="item-select"
-                      onClick={() => onSelectPhoto(item)}
+                      onClick={() => {
+                        onSelectPhoto(item);
+                        if (isCompact) setSheetOpen(true);
+                      }}
                     >
                       <span className="item-name">{item.name}</span>
                       <span className="item-path" title={cleanPath}>
@@ -211,75 +317,18 @@ export function ResultsView({
           ))}
         </section>
 
-        {activePhoto && (
+        {!isCompact && activePhoto && (
           <aside className="inspector" aria-label="Selected image">
-            <div className="preview-stage">
-              {preview && preview !== "error" ? (
-                <img src={preview} alt={activePhoto.name} />
-              ) : (
-                <span className="muted-sm">
-                  {preview === "error" ? "No preview" : "Loading…"}
-                </span>
-              )}
-            </div>
-
-            <div className="inspector-body">
-              <div className="inspector-title-row">
-                <h2 className="inspector-title">{activePhoto.name}</h2>
-                {activePhoto.frames && activePhoto.frames > 1 && (
-                  <span className="m3-tag">{activePhoto.frames}f</span>
-                )}
-              </div>
-
-              <div className="inspector-stats tabular">
-                {activePhoto.width} × {activePhoto.height} · {formatBytes(activePhoto.size)}
-              </div>
-
-              <dl className="inspector-meta">
-                <div>
-                  <dt>Path</dt>
-                  <dd className="path-wrap" title={formatPath(activePhoto.path)}>
-                    {formatWrappablePath(activePhoto.path)}
-                  </dd>
-                </div>
-                <div className="meta-pair">
-                  <div>
-                    <dt>Created</dt>
-                    <dd>{formatDate(activePhoto.created)}</dd>
-                  </div>
-                  <div>
-                    <dt>Modified</dt>
-                    <dd>{formatDate(activePhoto.modified)}</dd>
-                  </div>
-                </div>
-              </dl>
-
-              <div className="inspector-actions">
-                {supportsOpenFolder && (
-                  <button
-                    type="button"
-                    className="m3-btn m3-btn-tonal full-w"
-                    onClick={() => onOpenFolder(activePhoto.path)}
-                  >
-                    <FolderOpenIcon className="btn-glyph" />
-                    Open folder
-                  </button>
-                )}
-                {!compare && activeGroup && (
-                  <button
-                    type="button"
-                    className="m3-btn m3-btn-filled full-w"
-                    onClick={() => onSelectionChange(keepOnly(activeGroup, activePhoto, checked))}
-                  >
-                    <CheckIcon className="btn-glyph" />
-                    Keep only this
-                  </button>
-                )}
-              </div>
-            </div>
+            {renderInspectorContent()}
           </aside>
         )}
       </div>
+
+      {isCompact && sheetOpen && activePhoto && (
+        <Modal ariaLabel={activePhoto.name} onClose={() => setSheetOpen(false)}>
+          {renderInspectorContent()}
+        </Modal>
+      )}
 
       {checked.size > 0 && (
         <div className="fab-row split-bar">

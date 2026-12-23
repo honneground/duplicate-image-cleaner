@@ -129,7 +129,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx tauri android init --ci
-      - run: node scripts/configure-android-manifest.mjs
+      - run: node scripts/configure-android.mjs
       - run: npx tauri android build --apk --target aarch64
       - name: Sign Android APK
         env:

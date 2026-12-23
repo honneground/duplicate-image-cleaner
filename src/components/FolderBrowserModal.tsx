@@ -101,8 +101,10 @@ export function FolderBrowserModal({
             <span>Up</span>
           </button>
         )}
-        {!loading && listing && listing.entries.length === 0 && (
-          <div className="browser-empty">No subfolders</div>
+        {!loading && listing && listing.entries.length === 0 && !error && (
+          <div className="browser-empty">
+            No subfolders (on Android 11+, enable All files access in App Settings if folders are hidden)
+          </div>
         )}
         {listing?.entries.map((entry) => (
           <button

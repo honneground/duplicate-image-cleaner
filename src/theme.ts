@@ -6,6 +6,14 @@ import {
   SchemeTonalSpot,
 } from "@material/material-color-utilities";
 
+declare global {
+  interface Window {
+    AndroidSystemBars?: {
+      setTheme: (surfaceHex: string, isDark: boolean) => void;
+    };
+  }
+}
+
 export type ThemeMode = "system" | "light" | "dark";
 
 export type SeedPreset = {
@@ -84,7 +92,9 @@ export function applyMaterialTheme(seedHex: string, mode: ThemeMode): boolean {
   set("inverse-on-surface", colors.inverseOnSurface().getArgb(scheme));
   set("inverse-primary", colors.inversePrimary().getArgb(scheme));
 
+  const surfaceHex = hexFromArgb(colors.surface().getArgb(scheme));
   root.dataset.theme = isDark ? "dark" : "light";
   root.style.colorScheme = isDark ? "dark" : "light";
+  window.AndroidSystemBars?.setTheme(surfaceHex, isDark);
   return isDark;
 }
