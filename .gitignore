@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Node / frontend
+node_modules/
+tauri/dist/
+
+# Rust / Tauri
+tauri/src-tauri/target/
+
+# Built binaries / archives
+*.exe
+*.zip
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
