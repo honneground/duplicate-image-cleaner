@@ -19,6 +19,14 @@ import {
   type AppSettings,
   type CleanupMode,
 } from "./settings.ts";
+import {
+  androidSupportsTrash,
+  hasAndroidMediaCleanup,
+  hasAndroidPhotoAccess,
+  openAndroidFolder,
+  requestAndroidPhotoAccess,
+  runAndroidMediaCleanup,
+} from "./androidBridge.ts";
 import { applyMaterialTheme } from "./theme.ts";
 import {
   DEFAULT_PLATFORM_INFO,
@@ -69,19 +77,14 @@ export function App() {
   } | null>(null);
   const [pruneEmpty, setPruneEmpty] = useState(false);
   const [browserReq, setBrowserReq] = useState<BrowserRequest | null>(null);
-  const [storageGranted, setStorageGranted] = useState(() =>
-    typeof window !== "undefined" ? (window.AndroidSystemBars?.hasStorageAccess?.() ?? true) : true
-  );
+  const [storageGranted, setStorageGranted] = useState(() => hasAndroidPhotoAccess());
 
   const syncStoragePermission = useCallback(() => {
-    const check = window.AndroidSystemBars?.hasStorageAccess;
-    if (check) {
-      setStorageGranted(Boolean(check()));
-    }
+    setStorageGranted(hasAndroidPhotoAccess());
   }, []);
 
   const requestStorageAccess = useCallback(() => {
-    window.AndroidSystemBars?.requestStorageAccess?.();
+    requestAndroidPhotoAccess();
   }, []);
 
   useEffect(() => {
@@ -244,7 +247,7 @@ export function App() {
 
   async function handleScan() {
     if (platform.is_mobile && !storageGranted) {
-      showNotice("Grant All files access first to scan photos");
+      showNotice("Grant Photos access first to scan images");
       requestStorageAccess();
       return;
     }
@@ -282,15 +285,78 @@ export function App() {
     if (!confirmState) return;
     if (confirmState.mode === "folder" && !confirmState.folder) return;
 
+    const selectedMode = confirmState.mode;
+    setConfirmState(null);
+    setBusy(true);
+
+    if (platform.is_mobile && hasAndroidMediaCleanup() && selectedMode !== "folder") {
+      setProgress({ phase: "Verifying matches", done: 0, total: checked.size });
+      try {
+        const verified = await invoke<{ paths: string[]; errors: string[] }>(
+          "prepare_mobile_cleanup",
+          { ids: [...checked] }
+        );
+        if (verified.paths.length === 0) {
+          setErrors(verified.errors);
+          showNotice(
+            verified.errors.length
+              ? `Skipped ${verified.errors.length} changed ${verified.errors.length === 1 ? "file" : "files"}`
+              : "No files ready to remove"
+          );
+          return;
+        }
+
+        const mode = selectedMode === "permanent" ? "permanent" : "trash";
+        setProgress({
+          phase: mode === "trash" ? "Moving to Trash" : "Deleting photos",
+          done: 0,
+          total: verified.paths.length,
+        });
+        const res = await runAndroidMediaCleanup(verified.paths, mode);
+        if (res.cancelled) {
+          if (verified.errors.length) setErrors(verified.errors);
+          showNotice("Cancelled");
+          return;
+        }
+        if (!res.ok) {
+          const errs = [...verified.errors, res.error].filter(Boolean);
+          setErrors(errs);
+          showNotice(res.error || "Cleanup failed");
+          return;
+        }
+
+        await invoke("clear_scan_session").catch(() => {});
+        const errs = [...verified.errors];
+        if (res.skipped > 0) {
+          errs.push(`${res.skipped} file(s) could not be matched in Android MediaStore`);
+        }
+        setErrors(errs);
+        setGroups(null);
+        setActivePhoto(undefined);
+        setChecked(new Set());
+        setHistory([]);
+        setNav("scan");
+        const verb = mode === "trash" ? "Moved to Trash" : "Deleted";
+        showNotice(
+          `${verb}: ${res.count} ${res.count === 1 ? "file" : "files"}${
+            errs.length ? ` · ${errs.length} skipped` : ""
+          }`
+        );
+      } catch (err) {
+        showNotice(String(err));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     const action =
-      confirmState.mode === "permanent"
+      selectedMode === "permanent"
         ? { kind: "permanent" }
-        : confirmState.mode === "folder" && confirmState.folder
+        : selectedMode === "folder" && confirmState.folder
           ? { kind: "folder", path: confirmState.folder }
           : { kind: "trash" };
 
-    setConfirmState(null);
-    setBusy(true);
     setProgress({ phase: "Removing duplicates", done: 0, total: checked.size });
     try {
       const report = await invoke<ScanReport>("run_cleanup", {
@@ -317,9 +383,8 @@ export function App() {
   }
 
   async function handleOpenFolder(path: string) {
-    if (platform.is_mobile && window.AndroidSystemBars?.openFolder) {
-      const ok = window.AndroidSystemBars.openFolder(path);
-      if (!ok) {
+    if (platform.is_mobile) {
+      if (!openAndroidFolder(path)) {
         showNotice("Could not open file manager");
       }
       return;
@@ -344,12 +409,16 @@ export function App() {
     ? `${progress.phase} · ${progress.done} / ${progress.total}`
     : `${progress.phase} · ${progress.done}`;
 
+  const effectiveSupportsTrash = platform.supports_trash && (!platform.is_mobile || androidSupportsTrash());
+
   const resolveInitialCleanupMode = (): CleanupMode => {
-    if (platform.supports_trash) return settings.defaultCleanupMode;
-    if (settings.defaultCleanupMode === "trash") {
-      return settings.defaultDestination ? "folder" : "permanent";
-    }
-    return settings.defaultCleanupMode;
+    const mode = settings.defaultCleanupMode;
+    if (mode === "trash" && effectiveSupportsTrash) return "trash";
+    if (mode === "folder" && platform.supports_folder_move) return "folder";
+    if (mode === "permanent") return "permanent";
+    if (effectiveSupportsTrash) return "trash";
+    if (platform.supports_folder_move && settings.defaultDestination) return "folder";
+    return "permanent";
   };
 
   return (
@@ -426,7 +495,9 @@ export function App() {
           {nav === "settings" && (
             <SettingsView
               settings={settings}
-              supportsTrash={platform.supports_trash}
+              supportsTrash={effectiveSupportsTrash}
+              supportsFolderMove={platform.supports_folder_move}
+              supportsPruneEmpty={platform.supports_prune_empty}
               onChange={setSettings}
               onPickDestination={() => {
                 void pickFolder("Choose quarantine folder", (folder) =>
@@ -485,30 +556,34 @@ export function App() {
             ))}
           </ul>
 
-          <div className="dialog-option">
-            <span>Action</span>
-            <SegmentedControl
-              ariaLabel="Cleanup action"
-              value={confirmState.mode}
-              onChange={(mode) =>
-                setConfirmState((prev) => (prev ? { ...prev, mode: mode as CleanupMode } : prev))
-              }
-              options={
-                platform.supports_trash
-                  ? [
-                      { label: "Trash", value: "trash" },
-                      { label: "Delete", value: "permanent" },
-                      { label: "Folder", value: "folder" },
-                    ]
-                  : [
-                      { label: "Delete", value: "permanent" },
-                      { label: "Folder", value: "folder" },
-                    ]
-              }
-            />
-          </div>
+          {(() => {
+            const actionOptions = [
+              ...(effectiveSupportsTrash ? [{ label: "Trash", value: "trash" }] : []),
+              { label: "Delete", value: "permanent" },
+              ...(platform.supports_folder_move ? [{ label: "Folder", value: "folder" }] : []),
+            ];
+            return (
+              <div className="dialog-option">
+                <span>Action</span>
+                {actionOptions.length > 1 ? (
+                  <SegmentedControl
+                    ariaLabel="Cleanup action"
+                    value={confirmState.mode}
+                    onChange={(mode) =>
+                      setConfirmState((prev) =>
+                        prev ? { ...prev, mode: mode as CleanupMode } : prev
+                      )
+                    }
+                    options={actionOptions}
+                  />
+                ) : (
+                  <span className="muted-sm">Delete permanently</span>
+                )}
+              </div>
+            );
+          })()}
 
-          {confirmState.mode === "folder" && (
+          {platform.supports_folder_move && confirmState.mode === "folder" && (
             <div className="dest-bar">
               <span
                 className="dest-value"
@@ -535,14 +610,16 @@ export function App() {
             <p className="danger-note">Permanent — files cannot be recovered from Trash.</p>
           )}
 
-          <div className="dialog-option">
-            <span>Remove empty subfolders</span>
-            <Switch
-              checked={pruneEmpty}
-              ariaLabel="Remove empty subfolders"
-              onChange={setPruneEmpty}
-            />
-          </div>
+          {platform.supports_prune_empty && (
+            <div className="dialog-option">
+              <span>Remove empty subfolders</span>
+              <Switch
+                checked={pruneEmpty}
+                ariaLabel="Remove empty subfolders"
+                onChange={setPruneEmpty}
+              />
+            </div>
+          )}
 
           <div className="dialog-actions">
             <button

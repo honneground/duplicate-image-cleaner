@@ -3,7 +3,7 @@ use crate::scanner::{
     ScanSession,
 };
 use anyhow::{anyhow, ensure, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     fs, io,
@@ -171,32 +171,16 @@ fn move_single_file(
     Ok(())
 }
 
-pub fn execute_cleanup(
-    session: &ScanSession,
-    selected_ids: HashSet<usize>,
-    action: CleanupAction,
-    prune_empty: bool,
-    progress: &CleanProgress<'_>,
-) -> Result<ScanReport> {
-    let resolved = match action {
-        CleanupAction::Trash => ResolvedAction::Trash,
-        CleanupAction::Permanent => ResolvedAction::Permanent,
-        CleanupAction::Folder { path } => {
-            let dest = path
-                .canonicalize()
-                .map_err(|e| anyhow!("Destination unavailable: {e}"))?;
-            ensure!(dest.is_dir(), "Destination is not a folder");
-            ensure!(
-                session
-                    .roots
-                    .iter()
-                    .all(|r| paths_are_separate(&dest, &r.path)),
-                "Choose a folder separate from all scan folders"
-            );
-            ResolvedAction::Folder(dest)
-        }
-    };
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct VerifiedCleanupTargets {
+    pub paths: Vec<String>,
+    pub errors: Vec<String>,
+}
 
+fn build_cleanup_plan<'a>(
+    session: &'a ScanSession,
+    selected_ids: &HashSet<usize>,
+) -> Result<Vec<(&'a Photo, &'a Photo)>> {
     let mut plan: Vec<(&Photo, &Photo)> = Vec::new();
     for group in &session.report.groups {
         let victims: Vec<&Photo> = group
@@ -224,6 +208,76 @@ pub fn execute_cleanup(
         !plan.is_empty() && plan.len() == selected_ids.len(),
         "Selection does not match current scan results"
     );
+    Ok(plan)
+}
+
+pub fn verify_cleanup_targets(
+    session: &ScanSession,
+    selected_ids: HashSet<usize>,
+    progress: &CleanProgress<'_>,
+) -> Result<VerifiedCleanupTargets> {
+    let plan = build_cleanup_plan(session, &selected_ids)?;
+
+    progress.set_phase("Verifying matches");
+    progress.total.store(plan.len(), SeqCst);
+    progress.done.store(0, SeqCst);
+
+    let mut verified = VerifiedCleanupTargets::default();
+    for (source, keep) in plan {
+        if progress.cancel.load(SeqCst) {
+            verified.errors.push("Stopped by user".to_string());
+            break;
+        }
+        let root = &session.roots[source.rank];
+        let check = (|| -> Result<()> {
+            ensure!(
+                !root.protected && !source.protected && source.path.starts_with(&root.path),
+                "Refusing to remove protected file"
+            );
+            verify_pair_identical(keep, source)
+        })();
+        match check {
+            Ok(()) => verified
+                .paths
+                .push(crate::scanner::strip_verbatim_prefix(&source.path)),
+            Err(err) => verified.errors.push(format!(
+                "{} — {err}",
+                crate::scanner::strip_verbatim_prefix(&source.path)
+            )),
+        }
+        progress.done.fetch_add(1, SeqCst);
+    }
+
+    Ok(verified)
+}
+
+pub fn execute_cleanup(
+    session: &ScanSession,
+    selected_ids: HashSet<usize>,
+    action: CleanupAction,
+    prune_empty: bool,
+    progress: &CleanProgress<'_>,
+) -> Result<ScanReport> {
+    let resolved = match action {
+        CleanupAction::Trash => ResolvedAction::Trash,
+        CleanupAction::Permanent => ResolvedAction::Permanent,
+        CleanupAction::Folder { path } => {
+            let dest = path
+                .canonicalize()
+                .map_err(|e| anyhow!("Destination unavailable: {e}"))?;
+            ensure!(dest.is_dir(), "Destination is not a folder");
+            ensure!(
+                session
+                    .roots
+                    .iter()
+                    .all(|r| paths_are_separate(&dest, &r.path)),
+                "Choose a folder separate from all scan folders"
+            );
+            ResolvedAction::Folder(dest)
+        }
+    };
+
+    let plan = build_cleanup_plan(session, &selected_ids)?;
 
     progress.set_phase("Removing duplicates");
     progress.total.store(plan.len(), SeqCst);
@@ -425,6 +479,63 @@ mod tests {
         assert!(ref_dir.join("orig.png").exists());
         assert!(!dup.path.exists());
         assert!(edited.path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn verify_cleanup_targets_protects_reference_and_skips_changed() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let ref_dir = tmp.path().join("reference");
+        let target_dir = tmp.path().join("target");
+        fs::create_dir_all(&ref_dir)?;
+        fs::create_dir_all(&target_dir)?;
+
+        let img: RgbImage = ImageBuffer::from_pixel(8, 6, Rgb([40, 80, 120]));
+        img.save(ref_dir.join("ref.png"))?;
+        img.save(target_dir.join("ok.png"))?;
+        img.save(target_dir.join("changed.png"))?;
+
+        let cancel = AtomicBool::new(false);
+        let done = AtomicUsize::new(0);
+        let total = AtomicUsize::new(0);
+        let phase = Mutex::new(String::new());
+        let next_id = AtomicUsize::new(1);
+
+        let session = scan_folders(
+            vec![
+                RootFolder {
+                    path: ref_dir.clone(),
+                    protected: true,
+                },
+                RootFolder {
+                    path: target_dir.clone(),
+                    protected: false,
+                },
+            ],
+            &ScanOptions::default(),
+            &make_progress(&cancel, &done, &total, &phase, &next_id),
+        )?;
+
+        let group = &session.report.groups[0];
+        let protected = group.iter().find(|p| p.protected).unwrap();
+        let ok = group.iter().find(|p| p.name == "ok.png").unwrap();
+        let changed = group.iter().find(|p| p.name == "changed.png").unwrap();
+
+        let clean_progress = CleanProgress {
+            cancel: &cancel,
+            done: &done,
+            total: &total,
+            phase: &phase,
+        };
+
+        assert!(verify_cleanup_targets(&session, HashSet::from([protected.id]), &clean_progress).is_err());
+
+        fs::write(&changed.path, b"modified")?;
+        let verified =
+            verify_cleanup_targets(&session, HashSet::from([ok.id, changed.id]), &clean_progress)?;
+        assert_eq!(verified.paths.len(), 1);
+        assert!(verified.paths[0].ends_with("ok.png"));
+        assert_eq!(verified.errors.len(), 1);
         Ok(())
     }
 

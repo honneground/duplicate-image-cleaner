@@ -2,7 +2,7 @@ mod cleaner;
 mod pixels;
 mod scanner;
 
-use cleaner::{execute_cleanup, CleanProgress, CleanupAction};
+use cleaner::{execute_cleanup, verify_cleanup_targets, CleanProgress, CleanupAction, VerifiedCleanupTargets};
 use pixels::{decode_image, is_supported_extension};
 use scanner::{scan_folders, RootFolder, ScanOptions, ScanProgress, ScanReport, ScanSession};
 use serde::Serialize;
@@ -28,6 +28,8 @@ struct PlatformInfo {
     os: &'static str,
     is_mobile: bool,
     supports_trash: bool,
+    supports_folder_move: bool,
+    supports_prune_empty: bool,
     supports_open_folder: bool,
     supports_native_picker: bool,
     suggested_folders: Vec<String>,
@@ -83,7 +85,9 @@ fn get_platform_info() -> PlatformInfo {
     PlatformInfo {
         os,
         is_mobile,
-        supports_trash: !is_mobile,
+        supports_trash: cfg!(not(target_os = "ios")),
+        supports_folder_move: !is_mobile,
+        supports_prune_empty: !is_mobile,
         supports_open_folder: cfg!(not(target_os = "ios")),
         supports_native_picker: !is_mobile,
         suggested_folders,
@@ -249,6 +253,40 @@ async fn start_scan(
 }
 
 #[tauri::command]
+async fn prepare_mobile_cleanup(ids: HashSet<usize>) -> Result<VerifiedCleanupTargets, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = SESSION
+            .try_lock()
+            .map_err(|_| "Operation in progress".to_string())?;
+        let session = guard
+            .as_ref()
+            .ok_or_else(|| "Scan folders first".to_string())?;
+
+        CANCEL.store(false, SeqCst);
+        DONE.store(0, SeqCst);
+        TOTAL.store(ids.len(), SeqCst);
+        set_phase("Verifying matches");
+
+        let progress = CleanProgress {
+            cancel: &CANCEL,
+            done: &DONE,
+            total: &TOTAL,
+            phase: &PHASE,
+        };
+        verify_cleanup_targets(session, ids, &progress).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn clear_scan_session() {
+    if let Ok(mut guard) = SESSION.try_lock() {
+        *guard = None;
+    }
+}
+
+#[tauri::command]
 async fn run_cleanup(
     ids: HashSet<usize>,
     action: CleanupAction,
@@ -301,6 +339,8 @@ pub fn run() {
             cancel_operation,
             get_preview,
             start_scan,
+            prepare_mobile_cleanup,
+            clear_scan_session,
             run_cleanup
         ])
         .run(tauri::generate_context!())

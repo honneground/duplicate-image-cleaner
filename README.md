@@ -9,7 +9,7 @@ Prebuilt binaries are available on the [Releases](https://github.com/honneground
 - **Windows** (`x64` `.exe`)
 - **macOS** (`.app` archive)
 - **Linux** (`x64` binary)
-- **Android** (`arm64` APK, `minSdkVersion 24` — system Trash is unavailable on Android, so cleanup actions offer **Delete** and **Folder**; on Android 11+, grant **All files access** to scan photos outside app storage)
+- **Android** (`arm64` APK, `minSdkVersion 24` — uses standard Photos permission with native Android Trash and Delete via MediaStore; no All files access required)
 
 ## Features
 

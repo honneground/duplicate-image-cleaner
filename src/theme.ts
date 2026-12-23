@@ -5,17 +5,7 @@ import {
   MaterialDynamicColors,
   SchemeTonalSpot,
 } from "@material/material-color-utilities";
-
-declare global {
-  interface Window {
-    AndroidSystemBars?: {
-      setTheme: (surfaceHex: string, isDark: boolean) => void;
-      hasStorageAccess?: () => boolean;
-      requestStorageAccess?: () => void;
-      openFolder?: (path: string) => boolean;
-    };
-  }
-}
+import { setAndroidSystemBarsTheme } from "./androidBridge.ts";
 
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -98,6 +88,6 @@ export function applyMaterialTheme(seedHex: string, mode: ThemeMode): boolean {
   const surfaceHex = hexFromArgb(colors.surface().getArgb(scheme));
   root.dataset.theme = isDark ? "dark" : "light";
   root.style.colorScheme = isDark ? "dark" : "light";
-  window.AndroidSystemBars?.setTheme(surfaceHex, isDark);
+  setAndroidSystemBarsTheme(surfaceHex, isDark);
   return isDark;
 }

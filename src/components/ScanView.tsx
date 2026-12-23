@@ -104,7 +104,7 @@ export function ScanView({
       {isMobile && !storageGranted && (
         <div className="permission-banner" role="alert">
           <p className="permission-copy">
-            All files access is needed to scan and remove photos on Android.
+            Photos access is needed to scan and clean duplicate images.
           </p>
           <button
             type="button"

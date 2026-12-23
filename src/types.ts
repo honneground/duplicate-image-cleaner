@@ -21,6 +21,8 @@ export type PlatformInfo = {
   os: string;
   is_mobile: boolean;
   supports_trash: boolean;
+  supports_folder_move: boolean;
+  supports_prune_empty: boolean;
   supports_open_folder: boolean;
   supports_native_picker: boolean;
   suggested_folders: string[];
@@ -30,6 +32,8 @@ export const DEFAULT_PLATFORM_INFO: PlatformInfo = {
   os: "windows",
   is_mobile: false,
   supports_trash: true,
+  supports_folder_move: true,
+  supports_prune_empty: true,
   supports_open_folder: true,
   supports_native_picker: true,
   suggested_folders: [],
@@ -70,19 +74,9 @@ export function formatPath(raw: string): string {
   return raw;
 }
 
-/** Replace verbose Android internal storage prefix for readability. */
-export function formatReadablePath(raw: string): string {
-  const clean = formatPath(raw);
-  if (clean === "/storage/emulated/0") return "Internal Storage";
-  if (clean.startsWith("/storage/emulated/0/")) {
-    return `Internal Storage/${clean.slice("/storage/emulated/0/".length)}`;
-  }
-  return clean;
-}
-
-/** Split a path into its final name segment, parent directory, and readable full path. */
+/** Split a real path into its final name segment, parent directory, and clean full path. */
 export function splitPathDisplay(raw: string): { name: string; parent: string; full: string } {
-  const full = formatReadablePath(raw).replace(/[\\/]+$/, "");
+  const full = formatPath(raw).replace(/[\\/]+$/, "");
   const lastSep = Math.max(full.lastIndexOf("/"), full.lastIndexOf("\\"));
   if (lastSep <= 0) {
     return { name: full, parent: "", full };
@@ -96,5 +90,5 @@ export function splitPathDisplay(raw: string): { name: string; parent: string; f
 
 /** Insert zero-width break opportunities after path separators so long paths wrap cleanly. */
 export function formatWrappablePath(raw: string): string {
-  return formatReadablePath(raw).replace(/([\\/])/g, "$1\u200b");
+  return formatPath(raw).replace(/([\\/])/g, "$1\u200b");
 }

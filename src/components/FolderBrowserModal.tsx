@@ -16,7 +16,7 @@ type FolderBrowserModalProps = {
 function labelForPreset(path: string): string {
   const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
   const last = parts[parts.length - 1];
-  if (last === "0") return "Internal Storage";
+  if (last === "0") return "Root";
   return last || path;
 }
 
@@ -67,7 +67,7 @@ export function FolderBrowserModal({
       {!storageGranted && (
         <div className="permission-banner" role="alert">
           <p className="permission-copy">
-            All files access is needed to browse and scan folders on Android.
+            Photos access is needed to scan and clean duplicate images.
           </p>
           <button
             type="button"

@@ -9,6 +9,8 @@ import { formatPath } from "../types.ts";
 type SettingsViewProps = {
   settings: AppSettings;
   supportsTrash: boolean;
+  supportsFolderMove: boolean;
+  supportsPruneEmpty: boolean;
   onChange: (next: AppSettings) => void;
   onPickDestination: () => void;
 };
@@ -16,6 +18,8 @@ type SettingsViewProps = {
 export function SettingsView({
   settings,
   supportsTrash,
+  supportsFolderMove,
+  supportsPruneEmpty,
   onChange,
   onPickDestination,
 }: SettingsViewProps) {
@@ -141,32 +145,33 @@ export function SettingsView({
             </select>
           </div>
 
-          <div className="setting-row is-wrap">
-            <span className="setting-title">Cleanup action</span>
-            <SegmentedControl
-              ariaLabel="Default cleanup action"
-              value={
-                !supportsTrash && settings.defaultCleanupMode === "trash"
-                  ? "permanent"
-                  : settings.defaultCleanupMode
-              }
-              onChange={(mode) => update("defaultCleanupMode", mode as CleanupMode)}
-              options={
-                supportsTrash
-                  ? [
-                      { label: "Trash", value: "trash" },
-                      { label: "Delete", value: "permanent" },
-                      { label: "Folder", value: "folder" },
-                    ]
-                  : [
-                      { label: "Delete", value: "permanent" },
-                      { label: "Folder", value: "folder" },
-                    ]
-              }
-            />
-          </div>
+          {(() => {
+            const actionOptions = [
+              ...(supportsTrash ? [{ label: "Trash", value: "trash" }] : []),
+              { label: "Delete", value: "permanent" },
+              ...(supportsFolderMove ? [{ label: "Folder", value: "folder" }] : []),
+            ];
+            const effectiveMode = actionOptions.some((o) => o.value === settings.defaultCleanupMode)
+              ? settings.defaultCleanupMode
+              : actionOptions[0].value;
+            return (
+              <div className="setting-row is-wrap">
+                <span className="setting-title">Cleanup action</span>
+                {actionOptions.length > 1 ? (
+                  <SegmentedControl
+                    ariaLabel="Default cleanup action"
+                    value={effectiveMode}
+                    onChange={(mode) => update("defaultCleanupMode", mode as CleanupMode)}
+                    options={actionOptions}
+                  />
+                ) : (
+                  <span className="muted-sm">Delete permanently</span>
+                )}
+              </div>
+            );
+          })()}
 
-          {settings.defaultCleanupMode === "folder" && (
+          {supportsFolderMove && settings.defaultCleanupMode === "folder" && (
             <div className="setting-row setting-subrow">
               <div className="setting-copy">
                 <span className="setting-sub" title={settings.defaultDestination ? formatPath(settings.defaultDestination) : undefined}>
@@ -180,14 +185,16 @@ export function SettingsView({
             </div>
           )}
 
-          <div className="setting-row">
-            <span className="setting-title">Remove empty subfolders</span>
-            <Switch
-              checked={settings.defaultPruneEmpty}
-              ariaLabel="Remove empty subfolders by default"
-              onChange={(val) => update("defaultPruneEmpty", val)}
-            />
-          </div>
+          {supportsPruneEmpty && (
+            <div className="setting-row">
+              <span className="setting-title">Remove empty subfolders</span>
+              <Switch
+                checked={settings.defaultPruneEmpty}
+                ariaLabel="Remove empty subfolders by default"
+                onChange={(val) => update("defaultPruneEmpty", val)}
+              />
+            </div>
+          )}
         </section>
       </div>
     </div>
