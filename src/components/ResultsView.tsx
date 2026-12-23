@@ -89,7 +89,7 @@ export function ResultsView({
     if (!activePhoto) return null;
     return (
       <>
-        <div className="preview-stage">
+        <div className={`preview-stage ${preview && preview !== "error" ? "" : "is-placeholder"}`}>
           {preview && preview !== "error" ? (
             <img src={preview} alt={activePhoto.name} />
           ) : (

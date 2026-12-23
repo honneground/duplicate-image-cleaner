@@ -200,7 +200,7 @@ async fn get_preview(id: usize) -> Result<String, String> {
                 .ok_or_else(|| "Unknown image".to_string())?
         };
         decode_image(&path)
-            .and_then(|img| img.first_frame_thumbnail(640, 460))
+            .and_then(|img| img.first_frame_thumbnail(1024, 1024))
             .map_err(|e| e.to_string())
     })
     .await
