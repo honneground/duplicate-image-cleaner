@@ -12,6 +12,7 @@ declare global {
       setTheme: (surfaceHex: string, isDark: boolean) => void;
       hasStorageAccess?: () => boolean;
       requestStorageAccess?: () => void;
+      openFolder?: (path: string) => boolean;
     };
   }
 }

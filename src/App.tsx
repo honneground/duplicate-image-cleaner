@@ -317,6 +317,13 @@ export function App() {
   }
 
   async function handleOpenFolder(path: string) {
+    if (platform.is_mobile && window.AndroidSystemBars?.openFolder) {
+      const ok = window.AndroidSystemBars.openFolder(path);
+      if (!ok) {
+        showNotice("Could not open file manager");
+      }
+      return;
+    }
     try {
       await invoke("open_containing_folder", { path });
     } catch (err) {

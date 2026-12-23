@@ -70,7 +70,31 @@ export function formatPath(raw: string): string {
   return raw;
 }
 
+/** Replace verbose Android internal storage prefix for readability. */
+export function formatReadablePath(raw: string): string {
+  const clean = formatPath(raw);
+  if (clean === "/storage/emulated/0") return "Internal Storage";
+  if (clean.startsWith("/storage/emulated/0/")) {
+    return `Internal Storage/${clean.slice("/storage/emulated/0/".length)}`;
+  }
+  return clean;
+}
+
+/** Split a path into its final name segment, parent directory, and readable full path. */
+export function splitPathDisplay(raw: string): { name: string; parent: string; full: string } {
+  const full = formatReadablePath(raw).replace(/[\\/]+$/, "");
+  const lastSep = Math.max(full.lastIndexOf("/"), full.lastIndexOf("\\"));
+  if (lastSep <= 0) {
+    return { name: full, parent: "", full };
+  }
+  return {
+    name: full.slice(lastSep + 1),
+    parent: full.slice(0, lastSep),
+    full,
+  };
+}
+
 /** Insert zero-width break opportunities after path separators so long paths wrap cleanly. */
 export function formatWrappablePath(raw: string): string {
-  return formatPath(raw).replace(/([\\/])/g, "$1\u200b");
+  return formatReadablePath(raw).replace(/([\\/])/g, "$1\u200b");
 }

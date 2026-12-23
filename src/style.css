@@ -878,13 +878,27 @@ select {
   background: var(--md-sys-color-surface-container-low);
 }
 
-.folder-path {
+.folder-info {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.folder-name {
+  font-weight: 600;
+  font-size: 14.5px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.folder-path {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .folder-row-actions {
@@ -960,11 +974,26 @@ select {
 
 .item-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
-  padding: 10px 14px;
+  padding: 12px 14px;
   border-top: 1px solid var(--md-sys-color-outline-variant);
   transition: background 140ms var(--md-sys-motion-effects-fast);
+}
+
+.item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.item-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
 @media (hover: hover) {
@@ -981,6 +1010,7 @@ select {
 .m3-checkbox {
   width: 18px;
   height: 18px;
+  margin-top: 3px;
   accent-color: var(--md-sys-color-primary);
   flex-shrink: 0;
   cursor: pointer;
@@ -995,28 +1025,28 @@ select {
   min-width: 0;
   border: 0;
   background: transparent;
-  padding: 2px 4px;
+  padding: 0 2px;
   text-align: left;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
 }
 
 .item-name {
   font-weight: 600;
   font-size: 13.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .item-path {
   font-size: 11.5px;
+  line-height: 1.35;
   color: var(--md-sys-color-on-surface-variant);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .item-row.is-active .item-path {
@@ -1162,6 +1192,10 @@ select {
 }
 
 .inspector-actions {
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  background: var(--md-sys-color-surface-container-low);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1462,6 +1496,7 @@ select {
 .m3-dialog {
   border: 0;
   padding: 0;
+  outline: none;
   border-radius: var(--md-sys-shape-corner-xl);
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
@@ -1471,6 +1506,53 @@ select {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   box-shadow: var(--md-sys-elevation-3);
+}
+
+.m3-dialog.is-inspector-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: 88dvh;
+  overflow: hidden;
+}
+
+.m3-dialog.is-inspector-modal .m3-dialog-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.inspector-modal-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  padding: 18px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inspector-modal-scroll .preview-stage img {
+  max-height: 46dvh;
+}
+
+.inspector-modal-footer {
+  flex: 0 0 auto;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-high);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.inspector-modal-footer .m3-btn {
+  flex: 1;
 }
 
 .m3-dialog[open] {
@@ -1748,9 +1830,14 @@ select {
   }
 
   .folder-row {
-    padding: 10px 10px 10px 12px;
-    gap: 8px;
-    min-height: 52px;
+    align-items: flex-start;
+    padding: 12px;
+    gap: 10px;
+    min-height: 56px;
+  }
+
+  .folder-row .m3-tag {
+    margin-top: 1px;
   }
 
   .settings-scroll {
@@ -1798,7 +1885,18 @@ select {
   }
 
   .item-row {
-    padding: 10px 12px;
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .item-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .item-meta {
+    justify-content: flex-start;
     gap: 8px;
   }
 
@@ -1808,7 +1906,8 @@ select {
   }
 
   .item-size {
-    min-width: 48px;
+    min-width: 0;
+    text-align: left;
   }
 
   .fab-row.split-bar {

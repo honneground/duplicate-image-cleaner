@@ -10,7 +10,7 @@ import {
 } from "./Icons.tsx";
 import { ScanHeroArt } from "./ScanHeroArt.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
-import { formatPath, type RootFolder } from "../types.ts";
+import { formatWrappablePath, splitPathDisplay, type RootFolder } from "../types.ts";
 
 type ScanViewProps = {
   roots: RootFolder[];
@@ -183,38 +183,43 @@ export function ScanView({
 
             <div className="folder-list">
               {roots.map((root, index) => {
-                const display = formatPath(root.path);
+                const display = splitPathDisplay(root.path);
                 return (
                   <div className="folder-row" key={root.path}>
                     <span className={`m3-tag ${root.protected ? "is-locked" : ""}`}>
                       {root.protected ? "Library" : compare ? "Target" : `${index + 1}`}
                     </span>
-                    <span className="folder-path" title={display}>
-                      {display}
-                    </span>
+                    <div className="folder-info" title={display.full}>
+                      <span className="folder-name">{display.name}</span>
+                      <span className="folder-path">{formatWrappablePath(display.full)}</span>
+                    </div>
                     <div className="folder-row-actions">
-                      <button
-                        type="button"
-                        className="m3-icon-btn"
-                        aria-label={`Move ${display} up`}
-                        disabled={busy || index === 0}
-                        onClick={() => onShift(index, -1)}
-                      >
-                        <ChevronUpIcon className="icon-18" />
-                      </button>
-                      <button
-                        type="button"
-                        className="m3-icon-btn"
-                        aria-label={`Move ${display} down`}
-                        disabled={busy || index === roots.length - 1}
-                        onClick={() => onShift(index, 1)}
-                      >
-                        <ChevronDownIcon className="icon-18" />
-                      </button>
+                      {roots.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            className="m3-icon-btn"
+                            aria-label={`Move ${display.name} up`}
+                            disabled={busy || index === 0}
+                            onClick={() => onShift(index, -1)}
+                          >
+                            <ChevronUpIcon className="icon-18" />
+                          </button>
+                          <button
+                            type="button"
+                            className="m3-icon-btn"
+                            aria-label={`Move ${display.name} down`}
+                            disabled={busy || index === roots.length - 1}
+                            onClick={() => onShift(index, 1)}
+                          >
+                            <ChevronDownIcon className="icon-18" />
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         className="m3-icon-btn is-danger"
-                        aria-label={`Remove ${display}`}
+                        aria-label={`Remove ${display.name}`}
                         disabled={busy}
                         onClick={() => onRemove(root.path)}
                       >

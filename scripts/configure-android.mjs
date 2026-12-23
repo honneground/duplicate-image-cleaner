@@ -96,6 +96,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.View
 import android.webkit.JavascriptInterface
@@ -105,6 +106,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import java.io.File
 
 class MainActivity : TauriActivity() {
   private var webViewRef: WebView? = null
@@ -194,6 +196,56 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun openFolderInFileManager(rawPath: String): Boolean {
+    return try {
+      val file = File(rawPath)
+      val dir = if (file.isDirectory) file else (file.parentFile ?: file)
+      val normalized = dir.absolutePath.replace("\\\\", "/").trimEnd('/')
+      val rel = when {
+        normalized == "/storage/emulated/0" || normalized == "/sdcard" -> ""
+        normalized.startsWith("/storage/emulated/0/") -> normalized.removePrefix("/storage/emulated/0/")
+        normalized.startsWith("/sdcard/") -> normalized.removePrefix("/sdcard/")
+        else -> null
+      }
+      if (rel != null) {
+        val docId = if (rel.isEmpty()) "primary:" else "primary:\$rel"
+        val docUri = DocumentsContract.buildDocumentUri(
+          "com.android.externalstorage.documents",
+          docId
+        )
+        try {
+          val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          }
+          startActivity(intent)
+          return true
+        } catch (_: Exception) {
+        }
+        try {
+          val rootUri = DocumentsContract.buildRootUri(
+            "com.android.externalstorage.documents",
+            "primary"
+          )
+          val fallback = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(rootUri, "vnd.android.document/root")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          }
+          startActivity(fallback)
+          return true
+        } catch (_: Exception) {
+        }
+      }
+      val downloads = Intent("android.intent.action.VIEW_DOWNLOADS").apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      startActivity(downloads)
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
   private fun notifyStoragePermission() {
     val granted = hasAllFilesAccess()
     runOnUiThread {
@@ -228,6 +280,11 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun requestStorageAccess() {
       runOnUiThread { openStorageAccessSettings() }
+    }
+
+    @JavascriptInterface
+    fun openFolder(path: String): Boolean {
+      return openFolderInFileManager(path)
     }
   }
 }

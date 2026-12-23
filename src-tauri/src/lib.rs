@@ -84,7 +84,7 @@ fn get_platform_info() -> PlatformInfo {
         os,
         is_mobile,
         supports_trash: !is_mobile,
-        supports_open_folder: !is_mobile,
+        supports_open_folder: cfg!(not(target_os = "ios")),
         supports_native_picker: !is_mobile,
         suggested_folders,
     }
