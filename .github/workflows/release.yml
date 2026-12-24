@@ -35,10 +35,23 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: npm run tauri -- build --no-bundle
+      - run: npm run tauri -- build --bundles nsis
+      - name: Stage Windows installer
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $setup) {
+            throw "No NSIS setup executable found in src-tauri/target/release/bundle/nsis"
+          }
+          Copy-Item -LiteralPath $setup.FullName -Destination "windows-setup.exe" -Force
+          Write-Host "Staged $($setup.Name) -> windows-setup.exe"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: ${{ matrix.artifact }}-setup
+          path: windows-setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-portable
           path: src-tauri/target/release/duplicate-image-cleaner.exe
 
   macos:
@@ -105,7 +118,8 @@ jobs:
             curl \
             wget \
             file \
-            libxdo-dev
+            libxdo-dev \
+            patchelf
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -120,12 +134,34 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: npm run tauri -- build --no-bundle
+      - run: npm run tauri -- build --bundles deb,appimage
+        env:
+          NO_STRIP: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+      - name: Stage Linux bundles
+        run: |
+          set -euo pipefail
+          DEB_FILE="$(find src-tauri/target/release/bundle/deb -type f -name '*.deb' | head -n1)"
+          if [ -z "$DEB_FILE" ]; then
+            echo "No .deb bundle found" >&2
+            exit 1
+          fi
+          APPIMAGE_FILE="$(find src-tauri/target/release/bundle/appimage -type f -name '*.AppImage' | head -n1)"
+          if [ -z "$APPIMAGE_FILE" ]; then
+            echo "No .AppImage bundle found" >&2
+            exit 1
+          fi
+          cp "$DEB_FILE" linux-pkg.deb
+          cp "$APPIMAGE_FILE" linux-portable.AppImage
+          ls -lh linux-pkg.deb linux-portable.AppImage
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: src-tauri/target/release/duplicate-image-cleaner
-
+          name: ${{ matrix.artifact }}-deb
+          path: linux-pkg.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-appimage
+          path: linux-portable.AppImage
   android:
     name: Android (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -274,13 +310,17 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           mkdir -p release-assets
-          cp release-artifacts/duplicate-image-cleaner-windows-x64/duplicate-image-cleaner.exe "release-assets/duplicate-image-cleaner-${TAG}-windows-x64.exe"
-          cp release-artifacts/duplicate-image-cleaner-windows-arm64/duplicate-image-cleaner.exe "release-assets/duplicate-image-cleaner-${TAG}-windows-arm64.exe"
+          cp release-artifacts/duplicate-image-cleaner-windows-x64-setup/windows-setup.exe "release-assets/duplicate-image-cleaner-${TAG}-windows-x64-setup.exe"
+          cp release-artifacts/duplicate-image-cleaner-windows-x64-portable/duplicate-image-cleaner.exe "release-assets/duplicate-image-cleaner-${TAG}-windows-x64-portable.exe"
+          cp release-artifacts/duplicate-image-cleaner-windows-arm64-setup/windows-setup.exe "release-assets/duplicate-image-cleaner-${TAG}-windows-arm64-setup.exe"
+          cp release-artifacts/duplicate-image-cleaner-windows-arm64-portable/duplicate-image-cleaner.exe "release-assets/duplicate-image-cleaner-${TAG}-windows-arm64-portable.exe"
           cp release-artifacts/duplicate-image-cleaner-macos/duplicate-image-cleaner-macos.dmg "release-assets/duplicate-image-cleaner-${TAG}-macos-arm64.dmg"
-          cp release-artifacts/duplicate-image-cleaner-linux-x64/duplicate-image-cleaner "release-assets/duplicate-image-cleaner-${TAG}-linux-x64"
-          chmod +x "release-assets/duplicate-image-cleaner-${TAG}-linux-x64"
-          cp release-artifacts/duplicate-image-cleaner-linux-arm64/duplicate-image-cleaner "release-assets/duplicate-image-cleaner-${TAG}-linux-arm64"
-          chmod +x "release-assets/duplicate-image-cleaner-${TAG}-linux-arm64"
+          cp release-artifacts/duplicate-image-cleaner-linux-x64-deb/linux-pkg.deb "release-assets/duplicate-image-cleaner-${TAG}-linux-x64.deb"
+          cp release-artifacts/duplicate-image-cleaner-linux-x64-appimage/linux-portable.AppImage "release-assets/duplicate-image-cleaner-${TAG}-linux-x64.AppImage"
+          chmod +x "release-assets/duplicate-image-cleaner-${TAG}-linux-x64.AppImage"
+          cp release-artifacts/duplicate-image-cleaner-linux-arm64-deb/linux-pkg.deb "release-assets/duplicate-image-cleaner-${TAG}-linux-arm64.deb"
+          cp release-artifacts/duplicate-image-cleaner-linux-arm64-appimage/linux-portable.AppImage "release-assets/duplicate-image-cleaner-${TAG}-linux-arm64.AppImage"
+          chmod +x "release-assets/duplicate-image-cleaner-${TAG}-linux-arm64.AppImage"
           cp release-artifacts/duplicate-image-cleaner-android-arm64/duplicate-image-cleaner-android-arm64.apk "release-assets/duplicate-image-cleaner-${TAG}-android-arm64.apk"
           cp release-artifacts/duplicate-image-cleaner-android-x64/duplicate-image-cleaner-android-x64.apk "release-assets/duplicate-image-cleaner-${TAG}-android-x64.apk"
           ls -lh release-assets
