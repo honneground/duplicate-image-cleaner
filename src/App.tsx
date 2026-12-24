@@ -357,6 +357,8 @@ export function App() {
       const options = {
         include_subfolders: settings.includeSubfolders,
         extensions: expandEnabledExtensions(settings.enabledFormats),
+        mode: settings.scanMode,
+        include_hidden: settings.includeHidden,
       };
       const report = await invoke<ScanReport>("start_scan", { roots, options });
       setErrors(report.errors);
@@ -702,6 +704,8 @@ export function App() {
           {nav === "settings" && (
             <SettingsView
               appVersion={platform.version}
+              os={platform.os}
+              canSelfInstall={platform.can_self_install}
               settings={settings}
               isDark={isDark}
               isAndroidScoped={isAndroidScoped}
@@ -710,6 +714,12 @@ export function App() {
               supportsPruneEmpty={effectiveSupportsPruneEmpty}
               onChange={setSettings}
               onOpenUrl={handleOpenUrl}
+              onInstallSelf={async () => {
+                const location = await invoke<string>("install_self");
+                setPlatform((prev) => ({ ...prev, can_self_install: false }));
+                showNotice("Installed successfully");
+                return location;
+              }}
               onPickDestination={() => {
                 void pickQuarantineFolder((picked) =>
                   setSettings((prev) => ({

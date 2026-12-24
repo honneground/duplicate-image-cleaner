@@ -2,6 +2,7 @@ import { DEFAULT_KEEP_RULE, normalizeKeepRule, type KeepRuleConfig } from "./rul
 import { SEED_PRESETS, type ThemeMode } from "./theme.ts";
 
 export type CleanupMode = "trash" | "permanent" | "folder";
+export type ScanMode = "standard" | "fast";
 
 export type FormatGroup = {
   id: string;
@@ -28,7 +29,9 @@ export type AppSettings = {
   androidSafTreeUri: string | null;
   androidSafTreeLabel: string | null;
   defaultPruneEmpty: boolean;
+  scanMode: ScanMode;
   includeSubfolders: boolean;
+  includeHidden: boolean;
   enabledFormats: string[];
 };
 
@@ -45,7 +48,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   androidSafTreeUri: null,
   androidSafTreeLabel: null,
   defaultPruneEmpty: false,
+  scanMode: "standard",
   includeSubfolders: true,
+  includeHidden: false,
   enabledFormats: FORMAT_GROUPS.map((g) => g.id),
 };
 
@@ -97,10 +102,12 @@ export function loadSettings(): AppSettings {
           ? parsed.androidSafTreeLabel
           : null,
       defaultPruneEmpty: Boolean(parsed.defaultPruneEmpty),
+      scanMode: parsed.scanMode === "fast" ? "fast" : "standard",
       includeSubfolders:
         typeof parsed.includeSubfolders === "boolean"
           ? parsed.includeSubfolders
           : DEFAULT_SETTINGS.includeSubfolders,
+      includeHidden: Boolean(parsed.includeHidden),
       enabledFormats: enabled.length > 0 ? enabled : DEFAULT_SETTINGS.enabledFormats,
     };
     if (legacyRaw) {

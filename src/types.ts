@@ -26,11 +26,12 @@ export type PlatformInfo = {
   supports_prune_empty: boolean;
   supports_open_folder: boolean;
   supports_native_picker: boolean;
+  can_self_install: boolean;
   suggested_folders: string[];
 };
 
 export const DEFAULT_PLATFORM_INFO: PlatformInfo = {
-  version: "0.3.7",
+  version: "0.3.8",
   os: "windows",
   is_mobile: false,
   supports_trash: true,
@@ -38,6 +39,7 @@ export const DEFAULT_PLATFORM_INFO: PlatformInfo = {
   supports_prune_empty: true,
   supports_open_folder: true,
   supports_native_picker: true,
+  can_self_install: false,
   suggested_folders: [],
 };
 

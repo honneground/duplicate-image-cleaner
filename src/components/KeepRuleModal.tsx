@@ -19,7 +19,7 @@ type KeepRuleModalProps = {
   onClose: () => void;
 };
 
-const MAX_LEVELS = 4;
+const MAX_LEVELS = 5;
 
 export function KeepRuleModal({
   value,

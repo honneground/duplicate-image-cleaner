@@ -1,6 +1,9 @@
 mod cleaner;
+mod installer;
 mod pixels;
 mod scanner;
+
+pub use installer::maybe_handle_uninstall_flag;
 
 use cleaner::{execute_cleanup, verify_cleanup_targets, CleanProgress, CleanupAction, VerifiedCleanupTargets};
 use pixels::{decode_image, is_supported_extension};
@@ -33,6 +36,7 @@ struct PlatformInfo {
     supports_prune_empty: bool,
     supports_open_folder: bool,
     supports_native_picker: bool,
+    can_self_install: bool,
     suggested_folders: Vec<String>,
 }
 
@@ -92,6 +96,7 @@ fn get_platform_info() -> PlatformInfo {
         supports_prune_empty: cfg!(not(target_os = "ios")),
         supports_open_folder: cfg!(not(target_os = "ios")),
         supports_native_picker: !is_mobile,
+        can_self_install: installer::can_self_install(),
         suggested_folders,
     }
 }
@@ -248,6 +253,11 @@ mod theme_tests {
         assert_eq!(parse_hex_rgb("nothex"), None);
         assert_eq!(rgb_to_colorref((0xF7, 0xF2, 0xFA)), 0x00FAF2F7);
     }
+}
+
+#[tauri::command]
+fn install_self() -> Result<String, String> {
+    installer::install_self()
 }
 
 #[tauri::command]
@@ -469,6 +479,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_platform_info,
             list_subdirectories,
+            install_self,
             open_external_url,
             open_containing_folder,
             set_window_theme,

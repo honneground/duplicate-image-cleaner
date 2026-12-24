@@ -18,11 +18,10 @@ Prebuilt binaries are available on the [Releases](https://github.com/honneground
 
 ## Features
 
-- **Exact pixel matching**: Compares oriented RGBA16 decoded pixels and dimensions across animation frames, ignoring filenames, metadata, file sizes, encoding formats, and animation timing.
-- **Two scan modes**:
-  - **Duplicates** searches within and across folders (optionally including subfolders).
-  - **Compare** locks protected reference libraries so only matching target files can be removed.
-- **Retention & review controls**: Multi-level keep rules with tie-breaking across natural filename order (`24.jpg` over `42.jpg`, `2.png` over `10.png`), reverse order, path depth (shortest/longest folder hierarchy), oldest/newest modified time, folder priority, or manual selection. Supports **Undo**, search filtering, group thumbnails, first-frame preview with true aspect ratio, and **Open folder**.
+- **Two scan modes**: **Standard** (*Exact pixels*) compares oriented RGBA16 decoded pixels across animation frames (normalizing fully transparent pixels, ignoring filenames, metadata, compression, and formats); **Fast** (*Exact file*) pre-buckets by file size, skips empty files, and matches identical bytes via streaming BLAKE3.
+- **Folder modes**: **Duplicates** searches within and across folders (optionally including subfolders or hidden dot-entries); **Compare** locks protected reference libraries so only matching target files can be removed.
+- **Retention & review controls**: Multi-level keep rules with tie-breaking across natural filename order (`24.jpg` over `42.jpg`, `2.png` over `10.png`), reverse order, file size (smallest/largest), path depth (shortest/longest folder hierarchy), oldest/newest modified time, folder priority, or manual selection. Supports **Undo**, search filtering, group thumbnails, first-frame preview with true aspect ratio, and **Open folder**.
+- **Portable self-install & updates**: Portable Windows `.exe` and Linux `.AppImage` builds offer one-click per-user installation in **Settings → About**, alongside live GitHub release update checks.
 - **Explicit cleanup actions**: Choose **Trash** (desktop, never falls back to permanent delete), **Delete** (permanent removal), or **Folder** (move to a separate quarantine folder with collision numbering), plus optional empty-subfolder pruning. Every match is rechecked before removal.
 - **Material 3 Expressive UI**: Dynamic HCT tonal palettes via `@material/material-color-utilities` (2025 spec), Light / System / Dark theme switching (syncing native window title bar on desktop), responsive navigation rail / mobile bottom bar, and smooth expressive motion.
 

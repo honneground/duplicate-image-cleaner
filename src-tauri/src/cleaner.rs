@@ -1,6 +1,6 @@
 use crate::scanner::{
-    paths_are_separate, verify_pair_identical, verify_photo, Photo, RootFolder, ScanReport,
-    ScanSession,
+    paths_are_separate, verify_pair_identical, verify_photo, Photo, RootFolder, ScanMode,
+    ScanReport, ScanSession,
 };
 use anyhow::{anyhow, ensure, Result};
 use serde::{Deserialize, Serialize};
@@ -138,13 +138,14 @@ fn move_single_file(
     root: &RootFolder,
     action: &ResolvedAction,
     prune_empty: bool,
+    mode: ScanMode,
     cancel: &AtomicBool,
 ) -> Result<()> {
     ensure!(
         !root.protected && !source.protected && source.path.starts_with(&root.path),
         "Refusing to remove protected file"
     );
-    verify_pair_identical(keep, source)?;
+    verify_pair_identical(keep, source, mode)?;
     ensure!(!cancel.load(SeqCst), "Stopped by user");
 
     match action {
@@ -234,7 +235,7 @@ pub fn verify_cleanup_targets(
                 !root.protected && !source.protected && source.path.starts_with(&root.path),
                 "Refusing to remove protected file"
             );
-            verify_pair_identical(keep, source)
+            verify_pair_identical(keep, source, session.mode)
         })();
         match check {
             Ok(()) => verified
@@ -290,7 +291,15 @@ pub fn execute_cleanup(
             break;
         }
         let root = &session.roots[source.rank];
-        match move_single_file(source, keep, root, &resolved, prune_empty, progress.cancel) {
+        match move_single_file(
+            source,
+            keep,
+            root,
+            &resolved,
+            prune_empty,
+            session.mode,
+            progress.cancel,
+        ) {
             Ok(()) => result.count += 1,
             Err(err) => result
                 .errors

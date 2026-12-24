@@ -90,20 +90,35 @@ test("manual keep rule config selects nothing", () => {
 test("nextTieBreakerCriterion avoids opposite rules in used dimensions", () => {
   assert.equal(criterionDimension("name_asc"), "name")
   assert.equal(criterionDimension("name_desc"), "name")
+  assert.equal(criterionDimension("size_asc"), "size")
+  assert.equal(criterionDimension("size_desc"), "size")
   assert.equal(criterionDimension("path_shallow"), "path")
   assert.equal(criterionDimension("path_deep"), "path")
   assert.equal(criterionDimension("oldest"), "time")
   assert.equal(criterionDimension("newest"), "time")
   assert.equal(criterionDimension("folder_priority"), "folder")
 
-  assert.equal(nextTieBreakerCriterion(["name_asc"]), "path_shallow")
-  assert.equal(nextTieBreakerCriterion(["name_asc", "path_shallow"]), "oldest")
-  assert.equal(nextTieBreakerCriterion(["name_asc", "path_shallow", "oldest"]), "folder_priority")
+  assert.equal(nextTieBreakerCriterion(["name_asc"]), "size_asc")
+  assert.equal(nextTieBreakerCriterion(["name_asc", "size_asc"]), "path_shallow")
+  assert.equal(nextTieBreakerCriterion(["name_asc", "size_asc", "path_shallow"]), "oldest")
   assert.equal(
-    nextTieBreakerCriterion(["name_asc", "path_shallow", "oldest", "folder_priority"]),
+    nextTieBreakerCriterion(["name_asc", "size_asc", "path_shallow", "oldest"]),
+    "folder_priority"
+  )
+  assert.equal(
+    nextTieBreakerCriterion(["name_asc", "size_asc", "path_shallow", "oldest", "folder_priority"]),
     null
   )
-  assert.equal(nextTieBreakerCriterion(["name_desc", "path_deep", "newest"]), "folder_priority")
-  assert.equal(nextTieBreakerCriterion(["name_desc", "name_asc"]), "path_shallow")
-  assert.equal(nextTieBreakerCriterion(["path_shallow"]), "name_asc")
+  assert.equal(nextTieBreakerCriterion(["name_desc", "size_desc", "path_deep", "newest"]), "folder_priority")
+  assert.equal(nextTieBreakerCriterion(["name_desc", "name_asc"]), "size_asc")
+  assert.equal(nextTieBreakerCriterion(["size_asc"]), "name_asc")
+})
+
+test("file size keep rules select smallest or largest copy", () => {
+  const g = [
+    { id: 0, name: "same.png", path: "a/same.png", size: 5000, rank: 0, modified: 100, protected: false },
+    { id: 1, name: "same.png", path: "b/same.png", size: 1200, rank: 0, modified: 100, protected: false },
+  ]
+  assert.deepEqual([...pick([g], { manual: false, criteria: ["size_asc"] })], [0])
+  assert.deepEqual([...pick([g], { manual: false, criteria: ["size_desc"] })], [1])
 })

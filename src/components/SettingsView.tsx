@@ -5,13 +5,15 @@ import { Modal } from "./Modal.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
 import { Switch } from "./Switch.tsx";
 import { formatKeepRuleSummary } from "../rules.ts";
-import { DEFAULT_SETTINGS, FORMAT_GROUPS, type AppSettings, type CleanupMode } from "../settings.ts";
+import { DEFAULT_SETTINGS, FORMAT_GROUPS, type AppSettings, type CleanupMode, type ScanMode } from "../settings.ts";
 import { getSwatchDisplayColor, SEED_PRESETS, type ThemeMode } from "../theme.ts";
 import { formatPath } from "../types.ts";
 import { checkForUpdates, RELEASES_URL, REPO_URL, type UpdateCheckResult } from "../updates.ts";
 
 type SettingsViewProps = {
   appVersion: string;
+  os: string;
+  canSelfInstall: boolean;
   settings: AppSettings;
   isDark: boolean;
   isAndroidScoped: boolean;
@@ -21,10 +23,13 @@ type SettingsViewProps = {
   onChange: (next: AppSettings) => void;
   onPickDestination: () => void;
   onOpenUrl: (url: string) => void;
+  onInstallSelf: () => Promise<string>;
 };
 
 export function SettingsView({
   appVersion,
+  os,
+  canSelfInstall,
   settings,
   isDark,
   isAndroidScoped,
@@ -34,11 +39,29 @@ export function SettingsView({
   onChange,
   onPickDestination,
   onOpenUrl,
+  onInstallSelf,
 }: SettingsViewProps) {
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [installingSelf, setInstallingSelf] = useState(false);
+  const [installedPath, setInstalledPath] = useState<string | null>(null);
+  const [installError, setInstallError] = useState<string | null>(null);
+
+  async function handleInstallClick() {
+    if (installingSelf) return;
+    setInstallingSelf(true);
+    setInstallError(null);
+    try {
+      const location = await onInstallSelf();
+      setInstalledPath(location);
+    } catch (err) {
+      setInstallError(String(err));
+    } finally {
+      setInstallingSelf(false);
+    }
+  }
 
   async function handleCheckUpdates() {
     if (checkingUpdate) return;
@@ -127,12 +150,41 @@ export function SettingsView({
         <section className="settings-group">
           <h2 className="settings-heading">Scanning</h2>
 
+          <div className="setting-row is-wrap">
+            <div className="setting-copy">
+              <span className="setting-title">Scan mode</span>
+              <span className="setting-sub is-wrap">
+                {settings.scanMode === "fast"
+                  ? "Exact file · Matches identical bytes via file size and BLAKE3"
+                  : "Exact pixels · Matches identical images across formats and metadata"}
+              </span>
+            </div>
+            <SegmentedControl
+              ariaLabel="Scan mode"
+              value={settings.scanMode}
+              onChange={(mode) => update("scanMode", mode as ScanMode)}
+              options={[
+                { label: "Standard", value: "standard" },
+                { label: "Fast", value: "fast" },
+              ]}
+            />
+          </div>
+
           <div className="setting-row">
             <span className="setting-title">Include subfolders</span>
             <Switch
               checked={settings.includeSubfolders}
               ariaLabel="Include subfolders"
               onChange={(val) => update("includeSubfolders", val)}
+            />
+          </div>
+
+          <div className="setting-row">
+            <span className="setting-title">Include hidden files</span>
+            <Switch
+              checked={settings.includeHidden}
+              ariaLabel="Include hidden files"
+              onChange={(val) => update("includeHidden", val)}
             />
           </div>
 
@@ -296,6 +348,45 @@ export function SettingsView({
                 <ExternalLinkIcon className="btn-glyph" />
                 Open Releases
               </button>
+            </div>
+          )}
+
+          {(canSelfInstall || installedPath) && (
+            <div className="setting-row is-wrap">
+              <div className="setting-copy">
+                <span className="setting-title">
+                  {os === "linux" ? "Install to Applications" : "Install to this PC"}
+                </span>
+                <span className="setting-sub is-wrap">
+                  {installedPath
+                    ? `Installed to ${installedPath}`
+                    : os === "linux"
+                      ? "Copy this AppImage to ~/.local/bin and add an app launcher entry"
+                      : "Install per-user with a Start Menu shortcut and Uninstall entry"}
+                </span>
+              </div>
+              {installedPath ? (
+                <span className="m3-tag">Installed</span>
+              ) : (
+                <button
+                  type="button"
+                  className="m3-btn m3-btn-outlined"
+                  disabled={installingSelf}
+                  onClick={() => void handleInstallClick()}
+                >
+                  {installingSelf
+                    ? "Installing…"
+                    : os === "linux"
+                      ? "Install"
+                      : "Install to this PC"}
+                </button>
+              )}
+            </div>
+          )}
+
+          {installError && (
+            <div className="setting-row setting-subrow is-wrap">
+              <p className="danger-note update-error-note">{installError}</p>
             </div>
           )}
 

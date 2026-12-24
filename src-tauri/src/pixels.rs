@@ -76,8 +76,16 @@ impl DecodedImage {
         self.data.reserve(frame_total as usize);
         self.data.extend_from_slice(&w.to_le_bytes());
         self.data.extend_from_slice(&h.to_le_bytes());
-        for sample in image.into_rgba16().into_raw() {
-            self.data.extend_from_slice(&sample.to_le_bytes());
+        let raw = image.into_rgba16().into_raw();
+        for pixel in raw.chunks_exact(4) {
+            if pixel[3] == 0 {
+                // Zero invisible RGB channels under full transparency so identical cutouts match.
+                self.data.extend_from_slice(&[0u8; 8]);
+            } else {
+                for &sample in pixel {
+                    self.data.extend_from_slice(&sample.to_le_bytes());
+                }
+            }
         }
         Ok(())
     }
@@ -134,6 +142,15 @@ impl DecodedImage {
         let encoded = base64::engine::general_purpose::STANDARD.encode(png_bytes.into_inner());
         Ok(format!("data:image/png;base64,{encoded}"))
     }
+}
+
+/// Read width and height from image headers without decoding full pixel data.
+pub fn read_image_dimensions(path: &Path) -> (u32, u32) {
+    open_buf(path)
+        .ok()
+        .and_then(|buf| ImageReader::new(buf).with_guessed_format().ok())
+        .and_then(|reader| reader.into_dimensions().ok())
+        .unwrap_or((0, 0))
 }
 
 fn open_buf(path: &Path) -> Result<BufReader<File>> {
@@ -226,6 +243,19 @@ mod tests {
         };
         assert_ne!(build(2, 3, 256), build(2, 3, 257));
         assert_ne!(build(2, 3, 256), build(3, 2, 256));
+    }
+
+    #[test]
+    fn normalizes_fully_transparent_pixels() {
+        let build = |r, g, b, a| {
+            let mut img = DecodedImage::new();
+            let buf: ImageBuffer<Rgba<u16>, Vec<u16>> =
+                ImageBuffer::from_pixel(2, 2, Rgba([r, g, b, a]));
+            img.push_frame(DynamicImage::ImageRgba16(buf)).unwrap();
+            img.data
+        };
+        assert_eq!(build(100, 200, 300, 0), build(5000, 6000, 7000, 0));
+        assert_ne!(build(100, 200, 300, 1), build(5000, 6000, 7000, 1));
     }
 
     #[test]

@@ -15,6 +15,8 @@ export type Photo = {
 export type KeepCriterion =
   | "name_asc"
   | "name_desc"
+  | "size_asc"
+  | "size_desc"
   | "oldest"
   | "newest"
   | "folder_priority"
@@ -29,6 +31,8 @@ export type KeepRuleConfig = {
 export const KEEP_CRITERIA: { id: KeepCriterion; label: string; shortLabel: string }[] = [
   { id: "name_asc", label: "First by Name", shortLabel: "First by Name" },
   { id: "name_desc", label: "Last by Name", shortLabel: "Last by Name" },
+  { id: "size_asc", label: "Smallest File Size", shortLabel: "Smallest Size" },
+  { id: "size_desc", label: "Largest File Size", shortLabel: "Largest Size" },
   { id: "oldest", label: "Oldest Modified", shortLabel: "Oldest" },
   { id: "newest", label: "Newest Modified", shortLabel: "Newest" },
   { id: "folder_priority", label: "Folder Priority", shortLabel: "Folder Priority" },
@@ -36,10 +40,11 @@ export const KEEP_CRITERIA: { id: KeepCriterion; label: string; shortLabel: stri
   { id: "path_deep", label: "Longest Path (Most Folders)", shortLabel: "Longest Path" },
 ];
 
-export type KeepCriterionDimension = "name" | "path" | "time" | "folder";
+export type KeepCriterionDimension = "name" | "size" | "path" | "time" | "folder";
 
 const DIMENSION_DEFAULTS: KeepCriterion[] = [
   "name_asc",
+  "size_asc",
   "path_shallow",
   "oldest",
   "folder_priority",
@@ -50,6 +55,9 @@ export function criterionDimension(criterion: KeepCriterion): KeepCriterionDimen
     case "name_asc":
     case "name_desc":
       return "name";
+    case "size_asc":
+    case "size_desc":
+      return "size";
     case "path_shallow":
     case "path_deep":
       return "path";
@@ -92,7 +100,7 @@ export function normalizeKeepRule(input: unknown): KeepRuleConfig {
     const obj = input as Partial<KeepRuleConfig>;
     if (obj.manual === true) {
       const kept = Array.isArray(obj.criteria)
-        ? obj.criteria.filter(isValidKeepCriterion).slice(0, 4)
+        ? obj.criteria.filter(isValidKeepCriterion).slice(0, 5)
         : [];
       return { manual: true, criteria: kept.length > 0 ? kept : ["name_asc"] };
     }
@@ -101,7 +109,7 @@ export function normalizeKeepRule(input: unknown): KeepRuleConfig {
       for (const c of obj.criteria) {
         if (isValidKeepCriterion(c) && !deduped.includes(c)) {
           deduped.push(c);
-          if (deduped.length >= 4) break;
+          if (deduped.length >= 5) break;
         }
       }
       if (deduped.length > 0) {
@@ -163,6 +171,10 @@ export function compareCriterion(a: Photo, b: Photo, criterion: KeepCriterion): 
       return collator.compare(stem(a.name), stem(b.name)) || collator.compare(a.name, b.name);
     case "name_desc":
       return -(collator.compare(stem(a.name), stem(b.name)) || collator.compare(a.name, b.name));
+    case "size_asc":
+      return a.size - b.size;
+    case "size_desc":
+      return b.size - a.size;
     case "oldest":
       return a.modified - b.modified;
     case "newest":
