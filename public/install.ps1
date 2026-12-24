@@ -80,7 +80,7 @@ try {
     Move-Item -LiteralPath $TempDownload -Destination $TargetExe -Force
 } catch {
     Remove-Item -LiteralPath $TempDownload -Force -ErrorAction SilentlyContinue
-    throw "Could not update $TargetExe (close Duplicate Image Cleaner if it is running and retry): $($_.Exception.Message)"
+    throw "Close Duplicate Image Cleaner first, then run the installer again."
 }
 
 if ($env:APPDATA) {

@@ -212,14 +212,29 @@ body.is-reordering * {
 
 .rail-pill {
   position: relative;
+  isolation: isolate;
   width: 56px;
   height: 32px;
-  border-radius: var(--md-sys-shape-corner-full);
+  border-radius: 16px;
   display: grid;
   place-items: center;
-  transition: background 200ms var(--md-sys-motion-effects-fast),
-    color 200ms var(--md-sys-motion-effects-fast),
-    transform 200ms var(--md-sys-motion-press-out);
+  transition: background 180ms var(--md-sys-motion-effects-fast),
+    color 180ms var(--md-sys-motion-effects-fast);
+}
+
+.rail-pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  background: var(--md-sys-color-secondary-container);
+  opacity: 0;
+  transform: scaleX(0.42);
+  pointer-events: none;
+  z-index: 0;
+  transition: transform 240ms var(--md-sys-motion-press-out),
+    opacity 160ms var(--md-sys-motion-effects-fast),
+    background 160ms var(--md-sys-motion-effects-fast);
 }
 
 .rail-item:focus {
@@ -236,16 +251,33 @@ body.is-reordering * {
 }
 
 @media (hover: hover) {
-  .rail-item:hover:not(:disabled) .rail-pill {
+  .rail-item:hover:not(:disabled):not(.is-active) .rail-pill {
     background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  }
+
+  .rail-item.is-active:hover:not(:disabled) .rail-pill::before {
+    background: color-mix(
+      in srgb,
+      var(--md-sys-color-on-secondary-container) 8%,
+      var(--md-sys-color-secondary-container)
+    );
   }
 }
 
-.rail-item:active:not(:disabled) .rail-pill {
-  transform: scale(0.95);
-  transition: background 90ms var(--md-sys-motion-press-in),
-    color 90ms var(--md-sys-motion-press-in),
-    transform 100ms var(--md-sys-motion-press-in);
+.rail-item:active:not(:disabled):not(.is-active) .rail-pill {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 14%, transparent);
+  transition: background 90ms var(--md-sys-motion-press-in);
+}
+
+.rail-item.is-active:active:not(:disabled) .rail-pill::before {
+  background: color-mix(
+    in srgb,
+    var(--md-sys-color-on-secondary-container) 14%,
+    var(--md-sys-color-secondary-container)
+  );
+  transition: transform 110ms var(--md-sys-motion-press-in),
+    opacity 90ms var(--md-sys-motion-press-in),
+    background 90ms var(--md-sys-motion-press-in);
 }
 
 .rail-item.is-active {
@@ -253,14 +285,25 @@ body.is-reordering * {
 }
 
 .rail-item.is-active .rail-pill {
-  background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);
-  animation: m3-pill-in 260ms var(--md-sys-motion-spatial-fast);
+}
+
+.rail-item.is-active .rail-pill::before {
+  opacity: 1;
+  transform: scaleX(1);
 }
 
 .rail-icon {
+  position: relative;
+  z-index: 1;
   width: 20px;
   height: 20px;
+  transition: transform 180ms var(--md-sys-motion-press-out);
+}
+
+.rail-item:active:not(:disabled) .rail-icon {
+  transform: scale(0.92);
+  transition: transform 100ms var(--md-sys-motion-press-in);
 }
 
 .rail-label {
@@ -275,6 +318,7 @@ body.is-reordering * {
 
 .rail-badge {
   position: absolute;
+  z-index: 2;
   top: -3px;
   right: 2px;
   min-width: 18px;
@@ -2212,15 +2256,6 @@ body.is-reordering * {
   to {
     opacity: 1;
     transform: scale(1) rotate(0deg);
-  }
-}
-
-@keyframes m3-pill-in {
-  from {
-    transform: scaleX(0.65);
-  }
-  to {
-    transform: scaleX(1);
   }
 }
 

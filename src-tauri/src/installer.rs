@@ -77,9 +77,13 @@ pub fn install_self() -> Result<String, String> {
 
     if current != target_exe {
         fs::copy(&current, &target_exe).map_err(|e| {
-            format!(
-                "Could not copy app to install folder (close any running installed copy first): {e}"
-            )
+            if e.raw_os_error() == Some(32)
+                || (e.kind() == std::io::ErrorKind::PermissionDenied && target_exe.exists())
+            {
+                "Close the running Duplicate Image Cleaner window and try again.".to_string()
+            } else {
+                format!("Could not install app: {e}")
+            }
         })?;
     }
 
