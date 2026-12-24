@@ -800,26 +800,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
-name = "duplicate-image-cleaner"
-version = "0.5.0"
+name = "duplicate-cleaner-core"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "blake3",
  "ed25519-dalek",
- "heifer",
- "image",
  "open",
  "rayon",
  "reqwest 0.12.28",
  "serde",
  "sha2 0.10.9",
  "tauri",
- "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
  "trash",
  "walkdir",
+]
+
+[[package]]
+name = "duplicate-image-cleaner"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "blake3",
+ "duplicate-cleaner-core",
+ "heifer",
+ "image",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tempfile",
 ]
 
 [[package]]

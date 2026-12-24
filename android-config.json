@@ -1,0 +1,8 @@
+{
+  "storageMode": "media_images",
+  "appName": "Duplicate Image Cleaner",
+  "slug": "duplicate-image-cleaner",
+  "repoSlug": "honneground/duplicate-image-cleaner",
+  "defaultLightBg": "#F8F1FA",
+  "defaultDarkBg": "#141218"
+}

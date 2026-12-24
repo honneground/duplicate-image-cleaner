@@ -57,3 +57,7 @@ AVIF and HEIC/HEIF are decoded in pure Rust across all native platforms (Windows
 16-bit animated PNGs and images exceeding 512 MiB of decoded pixels are skipped and logged in **Activity**. Preview displays the first frame using its true aspect ratio.
 
 Keep backups of irreplaceable originals and review matches before removing files.
+
+## Related Projects
+
+Built on the shared [duplicate-cleaner-core](https://github.com/honneground/duplicate-cleaner-core) Rust backend and Material 3 Expressive UI shell. See also the sister app [Duplicate File Cleaner](https://github.com/honneground/duplicate-file-cleaner) for exact deduplication of any file type.

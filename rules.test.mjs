@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { criterionDimension, keepOnly, nextTieBreakerCriterion, pathDepth, pick, toggle } from "./src/rules.ts"
+import { criterionDimension, keepOnly, nextTieBreakerCriterion, pathDepth, pick, toggle } from "./core/ui/src/rules.ts"
 
 function group(...names) {
   return names.map((name, id) => ({ id, name, path: name, rank: id, modified: 2 - id, protected: false }))

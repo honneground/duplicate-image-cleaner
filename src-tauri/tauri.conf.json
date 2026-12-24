@@ -1,6 +1,6 @@
 {
   "productName": "Duplicate Image Cleaner",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "identifier": "local.duplicate-image-cleaner.desktop",
   "build": {
     "frontendDist": "../dist",
