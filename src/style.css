@@ -1069,12 +1069,22 @@ select {
 /* Preview Inspector */
 .inspector {
   min-height: 0;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
+  overflow: hidden;
   border-radius: var(--md-sys-shape-corner-lg);
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container-low);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.inspector-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -1192,9 +1202,9 @@ select {
 }
 
 .inspector-actions {
-  position: sticky;
-  bottom: 0;
-  padding-top: 8px;
+  flex: 0 0 auto;
+  padding: 12px 14px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container-low);
   display: flex;
   flex-direction: column;

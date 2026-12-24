@@ -380,7 +380,7 @@ export function ResultsView({
 
         {!isCompact && activePhoto && (
           <aside className="inspector" aria-label="Selected image">
-            {renderInspectorDetails()}
+            <div className="inspector-scroll">{renderInspectorDetails()}</div>
             {supportsOpenFolder && (
               <div className="inspector-actions">
                 <button
