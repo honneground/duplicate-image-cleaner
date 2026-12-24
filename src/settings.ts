@@ -24,6 +24,9 @@ export type AppSettings = {
   defaultKeepRule: KeepRuleConfig;
   defaultCleanupMode: CleanupMode;
   defaultDestination: string | null;
+  androidUseSafMove: boolean;
+  androidSafTreeUri: string | null;
+  androidSafTreeLabel: string | null;
   defaultPruneEmpty: boolean;
   includeSubfolders: boolean;
   enabledFormats: string[];
@@ -38,6 +41,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultKeepRule: { manual: false, criteria: [...DEFAULT_KEEP_RULE.criteria] },
   defaultCleanupMode: "trash",
   defaultDestination: null,
+  androidUseSafMove: false,
+  androidSafTreeUri: null,
+  androidSafTreeLabel: null,
   defaultPruneEmpty: false,
   includeSubfolders: true,
   enabledFormats: FORMAT_GROUPS.map((g) => g.id),
@@ -81,6 +87,15 @@ export function loadSettings(): AppSettings {
       defaultKeepRule: normalizeKeepRule(parsed.defaultKeepRule ?? parsed.defaultRule),
       defaultCleanupMode,
       defaultDestination,
+      androidUseSafMove: Boolean(parsed.androidUseSafMove),
+      androidSafTreeUri:
+        typeof parsed.androidSafTreeUri === "string" && parsed.androidSafTreeUri.trim()
+          ? parsed.androidSafTreeUri
+          : null,
+      androidSafTreeLabel:
+        typeof parsed.androidSafTreeLabel === "string" && parsed.androidSafTreeLabel.trim()
+          ? parsed.androidSafTreeLabel
+          : null,
       defaultPruneEmpty: Boolean(parsed.defaultPruneEmpty),
       includeSubfolders:
         typeof parsed.includeSubfolders === "boolean"

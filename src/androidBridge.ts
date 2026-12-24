@@ -6,6 +6,12 @@ export type AndroidMediaCleanupResult = {
   error: string;
 };
 
+export type AndroidSafFolderResult = {
+  uri: string;
+  label: string;
+  cancelled: boolean;
+};
+
 declare global {
   interface Window {
     AndroidSystemBars?: {
@@ -13,8 +19,13 @@ declare global {
       hasPhotoAccess?: () => boolean;
       requestPhotoAccess?: () => void;
       supportsTrash?: () => boolean;
+      apiLevel?: () => number;
       openFolder?: (path: string) => boolean;
+      pickSafFolder?: () => void;
       mediaCleanup?: (pathsJson: string, mode: string) => void;
+      mediaMoveToFolder?: (pathsJson: string, targetPath: string) => void;
+      mediaSafMove?: (pathsJson: string, treeUri: string) => void;
+      scanMediaPaths?: (pathsJson: string) => void;
     };
   }
 }
@@ -55,6 +66,41 @@ export function androidSupportsTrash(): boolean {
   }
 }
 
+export function getAndroidApiLevel(): number {
+  try {
+    const bridge = window.AndroidSystemBars;
+    if (!bridge || typeof bridge.apiLevel !== "function") return 0;
+    const level = Number(bridge.apiLevel());
+    return Number.isFinite(level) ? level : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function isAndroidScopedStorage(): boolean {
+  return getAndroidApiLevel() >= 30;
+}
+
+export function isAndroidMediaStoreFolderPath(rawPath: string): boolean {
+  const cleaned = rawPath.replace(/\\/g, "/").trim().replace(/\/+$/, "");
+  let withoutPrefix: string;
+  if (cleaned === "/storage/emulated/0" || cleaned === "/sdcard") {
+    return false;
+  } else if (cleaned.startsWith("/storage/emulated/0/")) {
+    withoutPrefix = cleaned.slice("/storage/emulated/0/".length);
+  } else if (cleaned.startsWith("/sdcard/")) {
+    withoutPrefix = cleaned.slice("/sdcard/".length);
+  } else {
+    withoutPrefix = cleaned.replace(/^\/+/, "");
+  }
+  if (!withoutPrefix) return false;
+  const segments = withoutPrefix.split("/").filter(Boolean);
+  if (segments.length === 0) return false;
+  if (segments.some((s) => s === "." || s === ".." || s.includes("\0"))) return false;
+  const root = segments[0].toLowerCase();
+  return root === "pictures" || root === "dcim";
+}
+
 export function openAndroidFolder(path: string): boolean {
   try {
     const bridge = window.AndroidSystemBars;
@@ -73,19 +119,47 @@ export function hasAndroidMediaCleanup(): boolean {
   }
 }
 
-export function runAndroidMediaCleanup(
-  paths: string[],
-  mode: "trash" | "permanent"
+export function pickAndroidSafFolder(): Promise<AndroidSafFolderResult> {
+  return new Promise((resolve) => {
+    const bridge = window.AndroidSystemBars;
+    if (!bridge || typeof bridge.pickSafFolder !== "function") {
+      resolve({ uri: "", label: "", cancelled: true });
+      return;
+    }
+
+    const onResult = (event: Event) => {
+      window.removeEventListener("android-saf-folder", onResult);
+      const detail = (event as CustomEvent<Partial<AndroidSafFolderResult>>).detail;
+      resolve({
+        uri: typeof detail?.uri === "string" ? detail.uri : "",
+        label: typeof detail?.label === "string" ? detail.label : "",
+        cancelled: Boolean(detail?.cancelled),
+      });
+    };
+
+    window.addEventListener("android-saf-folder", onResult);
+    try {
+      bridge.pickSafFolder();
+    } catch {
+      window.removeEventListener("android-saf-folder", onResult);
+      resolve({ uri: "", label: "", cancelled: true });
+    }
+  });
+}
+
+function awaitMediaCleanupEvent(
+  invokeBridge: (bridge: NonNullable<Window["AndroidSystemBars"]>) => void,
+  unavailableMessage: string
 ): Promise<AndroidMediaCleanupResult> {
   return new Promise((resolve) => {
     const bridge = window.AndroidSystemBars;
-    if (!bridge || typeof bridge.mediaCleanup !== "function") {
+    if (!bridge) {
       resolve({
         ok: false,
         count: 0,
         skipped: 0,
         cancelled: false,
-        error: "Android media cleanup is unavailable",
+        error: unavailableMessage,
       });
       return;
     }
@@ -104,7 +178,7 @@ export function runAndroidMediaCleanup(
 
     window.addEventListener("android-media-cleanup", onResult);
     try {
-      bridge.mediaCleanup(JSON.stringify(paths), mode);
+      invokeBridge(bridge);
     } catch (err) {
       window.removeEventListener("android-media-cleanup", onResult);
       resolve({
@@ -116,4 +190,50 @@ export function runAndroidMediaCleanup(
       });
     }
   });
+}
+
+export function runAndroidMediaCleanup(
+  paths: string[],
+  mode: "trash" | "permanent"
+): Promise<AndroidMediaCleanupResult> {
+  return awaitMediaCleanupEvent((bridge) => {
+    if (typeof bridge.mediaCleanup !== "function") {
+      throw new Error("Android media cleanup is unavailable");
+    }
+    bridge.mediaCleanup(JSON.stringify(paths), mode);
+  }, "Android media cleanup is unavailable");
+}
+
+export function runAndroidMediaMove(
+  paths: string[],
+  targetPath: string
+): Promise<AndroidMediaCleanupResult> {
+  return awaitMediaCleanupEvent((bridge) => {
+    if (typeof bridge.mediaMoveToFolder !== "function") {
+      throw new Error("Android MediaStore folder move is unavailable");
+    }
+    bridge.mediaMoveToFolder(JSON.stringify(paths), targetPath);
+  }, "Android MediaStore folder move is unavailable");
+}
+
+export function runAndroidSafMove(
+  paths: string[],
+  treeUri: string
+): Promise<AndroidMediaCleanupResult> {
+  return awaitMediaCleanupEvent((bridge) => {
+    if (typeof bridge.mediaSafMove !== "function") {
+      throw new Error("Android SAF folder move is unavailable");
+    }
+    bridge.mediaSafMove(JSON.stringify(paths), treeUri);
+  }, "Android SAF folder move is unavailable");
+}
+
+export function notifyAndroidMediaScan(paths: string[]): void {
+  try {
+    const bridge = window.AndroidSystemBars;
+    if (!bridge || typeof bridge.scanMediaPaths !== "function" || paths.length === 0) return;
+    bridge.scanMediaPaths(JSON.stringify(paths));
+  } catch {
+    // Best-effort refresh for Android 10 and below Gallery index.
+  }
 }

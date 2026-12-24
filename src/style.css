@@ -1287,6 +1287,11 @@ select {
   flex-wrap: wrap;
 }
 
+.setting-row.is-toggle-row {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
 .setting-subrow {
   padding-top: 10px;
   padding-bottom: 10px;
@@ -1303,6 +1308,7 @@ select {
 }
 
 .setting-copy {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1321,6 +1327,15 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 340px;
+}
+
+.setting-sub.is-wrap {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  max-width: none;
+  line-height: 1.35;
 }
 
 .swatch-row {

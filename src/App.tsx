@@ -23,9 +23,15 @@ import {
   androidSupportsTrash,
   hasAndroidMediaCleanup,
   hasAndroidPhotoAccess,
+  isAndroidMediaStoreFolderPath,
+  isAndroidScopedStorage,
+  notifyAndroidMediaScan,
   openAndroidFolder,
+  pickAndroidSafFolder,
   requestAndroidPhotoAccess,
   runAndroidMediaCleanup,
+  runAndroidMediaMove,
+  runAndroidSafMove,
 } from "./androidBridge.ts";
 import { pushBackHandler } from "./backStack.ts";
 import { applyMaterialTheme, resolveIsDark } from "./theme.ts";
@@ -46,8 +52,17 @@ type HistoryEntry = {
 
 type BrowserRequest = {
   title: string;
+  initialPath?: string;
+  suggestedFolders?: string[];
+  allowNewPath?: boolean;
+  helperNote?: string;
+  validatePath?: (path: string) => string | null;
   onSelect: (path: string) => void;
 };
+
+function normalizeFolderKey(path: string): string {
+  return path.replace(/\\/g, "/").replace(/\/+$/, "");
+}
 
 export function App() {
   const [platform, setPlatform] = useState<PlatformInfo>(DEFAULT_PLATFORM_INFO);
@@ -76,6 +91,8 @@ export function App() {
   const [confirmState, setConfirmState] = useState<{
     mode: CleanupMode;
     folder: string | null;
+    safUri: string | null;
+    safLabel: string | null;
   } | null>(null);
   const [pruneEmpty, setPruneEmpty] = useState(false);
   const [browserReq, setBrowserReq] = useState<BrowserRequest | null>(null);
@@ -212,7 +229,11 @@ export function App() {
     [platform.os]
   );
 
-  async function pickFolder(title: string, onSelect: (path: string) => void): Promise<void> {
+  async function pickFolder(
+    title: string,
+    onSelect: (path: string) => void,
+    options?: Omit<BrowserRequest, "title" | "onSelect">
+  ): Promise<void> {
     if (platform.supports_native_picker && "__TAURI_INTERNALS__" in window) {
       try {
         const selected = await openDialog({ directory: true, multiple: false, title });
@@ -224,7 +245,58 @@ export function App() {
       }
       return;
     }
-    setBrowserReq({ title, onSelect });
+    setBrowserReq({ title, onSelect, ...options });
+  }
+
+  async function pickQuarantineFolder(
+    onPicked: (selection: {
+      path: string | null;
+      safUri: string | null;
+      safLabel: string | null;
+    }) => void
+  ): Promise<void> {
+    if (isAndroidScoped && settings.androidUseSafMove) {
+      const res = await pickAndroidSafFolder();
+      if (!res.cancelled && res.uri) {
+        onPicked({
+          path: null,
+          safUri: res.uri,
+          safLabel: res.label || res.uri,
+        });
+      }
+      return;
+    }
+    if (isAndroidScoped) {
+      const mediaPresets = platform.suggested_folders.filter((p) => {
+        const lower = p.replace(/\\/g, "/").toLowerCase();
+        return lower.endsWith("/pictures") || lower.endsWith("/dcim");
+      });
+      const fallbackPresets = ["/storage/emulated/0/Pictures", "/storage/emulated/0/DCIM"];
+      const suggested = mediaPresets.length > 0 ? mediaPresets : fallbackPresets;
+      const initialPath =
+        settings.defaultDestination && isAndroidMediaStoreFolderPath(settings.defaultDestination)
+          ? settings.defaultDestination
+          : suggested[0];
+      await pickFolder(
+        "Choose quarantine folder",
+        (folder) => onPicked({ path: folder, safUri: null, safLabel: null }),
+        {
+          suggestedFolders: suggested,
+          initialPath,
+          allowNewPath: true,
+          helperNote:
+            "Choose or type a folder inside Pictures/ or DCIM/. New subfolders are created automatically.",
+          validatePath: (p) =>
+            isAndroidMediaStoreFolderPath(p)
+              ? null
+              : "Destination must be inside Pictures/ or DCIM/ (or enable SAF in Settings).",
+        }
+      );
+      return;
+    }
+    await pickFolder("Choose quarantine folder", (folder) =>
+      onPicked({ path: folder, safUri: null, safLabel: null })
+    );
   }
 
   function addViaPicker(protect: boolean) {
@@ -304,13 +376,43 @@ export function App() {
 
   async function handleCleanup() {
     if (!confirmState) return;
-    if (confirmState.mode === "folder" && !confirmState.folder) return;
-
     const selectedMode = confirmState.mode;
+    const useSaf = isAndroidScoped && settings.androidUseSafMove;
+
+    if (selectedMode === "folder") {
+      if (useSaf && !confirmState.safUri) return;
+      if (!useSaf && !confirmState.folder) return;
+      if (isAndroidScoped && !useSaf && confirmState.folder) {
+        if (!isAndroidMediaStoreFolderPath(confirmState.folder)) {
+          showNotice("Destination must be inside Pictures/ or DCIM/ (or enable SAF in Settings)");
+          return;
+        }
+        const targetNorm = normalizeFolderKey(confirmState.folder);
+        const hitsProtected = roots.some((r) => {
+          if (!r.protected) return false;
+          const rootNorm = normalizeFolderKey(r.path);
+          return targetNorm === rootNorm || targetNorm.startsWith(`${rootNorm}/`);
+        });
+        if (hitsProtected) {
+          showNotice("Destination folder cannot be inside a protected library");
+          return;
+        }
+        const hitsExactRoot = roots.some((r) => normalizeFolderKey(r.path) === targetNorm);
+        if (hitsExactRoot) {
+          showNotice("Choose a separate subfolder inside Pictures/ or DCIM/");
+          return;
+        }
+      }
+    }
+
+    const chosenFolder = confirmState.folder;
+    const chosenSafUri = confirmState.safUri;
+    const chosenPaths = selectedList.map((item) => item.path);
     setConfirmState(null);
     setBusy(true);
 
-    if (platform.is_mobile && hasAndroidMediaCleanup() && selectedMode !== "folder") {
+    // Android 11+ (Scoped Storage): Trash/Delete via MediaStore, Folder via MediaStore RELATIVE_PATH (default) or SAF (opt-in).
+    if (isAndroidScoped && hasAndroidMediaCleanup()) {
       setProgress({ phase: "Verifying matches", done: 0, total: checked.size });
       try {
         const verified = await invoke<{ paths: string[]; errors: string[] }>(
@@ -327,16 +429,32 @@ export function App() {
           return;
         }
 
-        const mode = selectedMode === "permanent" ? "permanent" : "trash";
-        setProgress({
-          phase: mode === "trash" ? "Moving to Trash" : "Deleting photos",
-          done: 0,
-          total: verified.paths.length,
-        });
-        const res = await runAndroidMediaCleanup(verified.paths, mode);
+        let res;
+        let verb = "Removed";
+        if (selectedMode === "folder") {
+          setProgress({
+            phase: "Moving to folder",
+            done: 0,
+            total: verified.paths.length,
+          });
+          verb = "Moved";
+          res = useSaf && chosenSafUri
+            ? await runAndroidSafMove(verified.paths, chosenSafUri)
+            : await runAndroidMediaMove(verified.paths, chosenFolder!);
+        } else {
+          const mode = selectedMode === "permanent" ? "permanent" : "trash";
+          setProgress({
+            phase: mode === "trash" ? "Moving to Trash" : "Deleting photos",
+            done: 0,
+            total: verified.paths.length,
+          });
+          verb = mode === "trash" ? "Moved to Trash" : "Deleted";
+          res = await runAndroidMediaCleanup(verified.paths, mode);
+        }
+
         if (res.cancelled) {
           if (verified.errors.length) setErrors(verified.errors);
-          showNotice("Cancelled");
+          showNotice(res.error || "Cancelled");
           return;
         }
         if (!res.ok) {
@@ -349,7 +467,7 @@ export function App() {
         await invoke("clear_scan_session").catch(() => {});
         const errs = [...verified.errors];
         if (res.skipped > 0) {
-          errs.push(`${res.skipped} file(s) could not be matched in Android MediaStore`);
+          errs.push(`${res.skipped} file(s) could not be processed`);
         }
         setErrors(errs);
         setGroups(null);
@@ -357,7 +475,6 @@ export function App() {
         setChecked(new Set());
         setHistory([]);
         setNav("scan");
-        const verb = mode === "trash" ? "Moved to Trash" : "Deleted";
         showNotice(
           `${verb}: ${res.count} ${res.count === 1 ? "file" : "files"}${
             errs.length ? ` · ${errs.length} skipped` : ""
@@ -371,11 +488,12 @@ export function App() {
       return;
     }
 
+    // Desktop & Android 10 and below (API 24-29): native Rust cleanup (rename + cross-volume fallback + prune empty).
     const action =
       selectedMode === "permanent"
         ? { kind: "permanent" }
-        : selectedMode === "folder" && confirmState.folder
-          ? { kind: "folder", path: confirmState.folder }
+        : selectedMode === "folder" && chosenFolder
+          ? { kind: "folder", path: chosenFolder }
           : { kind: "trash" };
 
     setProgress({ phase: "Removing duplicates", done: 0, total: checked.size });
@@ -385,6 +503,10 @@ export function App() {
         action,
         pruneEmpty,
       });
+      if (platform.is_mobile) {
+        const scanTargets = chosenFolder ? [...chosenPaths, chosenFolder] : chosenPaths;
+        notifyAndroidMediaScan(scanTargets);
+      }
       setErrors(report.errors);
       setGroups(null);
       setActivePhoto(undefined);
@@ -430,15 +552,21 @@ export function App() {
     ? `${progress.phase} · ${progress.done} / ${progress.total}`
     : `${progress.phase} · ${progress.done}`;
 
-  const effectiveSupportsTrash = platform.supports_trash && (!platform.is_mobile || androidSupportsTrash());
+  const isAndroidScoped = platform.is_mobile && isAndroidScopedStorage();
+  const effectiveSupportsTrash =
+    platform.supports_trash && (!platform.is_mobile || androidSupportsTrash());
+  const effectiveSupportsFolderMove = platform.supports_folder_move;
+  const effectiveSupportsPruneEmpty = platform.supports_prune_empty && !isAndroidScoped;
 
   const resolveInitialCleanupMode = (): CleanupMode => {
     const mode = settings.defaultCleanupMode;
     if (mode === "trash" && effectiveSupportsTrash) return "trash";
-    if (mode === "folder" && platform.supports_folder_move) return "folder";
+    if (mode === "folder" && effectiveSupportsFolderMove) return "folder";
     if (mode === "permanent") return "permanent";
     if (effectiveSupportsTrash) return "trash";
-    if (platform.supports_folder_move && settings.defaultDestination) return "folder";
+    if (effectiveSupportsFolderMove && (settings.defaultDestination || settings.androidSafTreeUri)) {
+      return "folder";
+    }
     return "permanent";
   };
 
@@ -496,6 +624,8 @@ export function App() {
                 setConfirmState({
                   mode: resolveInitialCleanupMode(),
                   folder: settings.defaultDestination,
+                  safUri: settings.androidSafTreeUri,
+                  safLabel: settings.androidSafTreeLabel,
                 });
               }}
             />
@@ -518,13 +648,22 @@ export function App() {
             <SettingsView
               settings={settings}
               isDark={isDark}
+              isAndroidScoped={isAndroidScoped}
               supportsTrash={effectiveSupportsTrash}
-              supportsFolderMove={platform.supports_folder_move}
-              supportsPruneEmpty={platform.supports_prune_empty}
+              supportsFolderMove={effectiveSupportsFolderMove}
+              supportsPruneEmpty={effectiveSupportsPruneEmpty}
               onChange={setSettings}
               onPickDestination={() => {
-                void pickFolder("Choose quarantine folder", (folder) =>
-                  setSettings((prev) => ({ ...prev, defaultDestination: folder }))
+                void pickQuarantineFolder((picked) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    defaultDestination:
+                      picked.path !== null ? picked.path : prev.defaultDestination,
+                    androidSafTreeUri:
+                      picked.safUri !== null ? picked.safUri : prev.androidSafTreeUri,
+                    androidSafTreeLabel:
+                      picked.safLabel !== null ? picked.safLabel : prev.androidSafTreeLabel,
+                  }))
                 );
               }}
             />
@@ -583,7 +722,7 @@ export function App() {
             const actionOptions = [
               ...(effectiveSupportsTrash ? [{ label: "Trash", value: "trash" }] : []),
               { label: "Delete", value: "permanent" },
-              ...(platform.supports_folder_move ? [{ label: "Folder", value: "folder" }] : []),
+              ...(effectiveSupportsFolderMove ? [{ label: "Folder", value: "folder" }] : []),
             ];
             return (
               <div className="dialog-option">
@@ -606,34 +745,64 @@ export function App() {
             );
           })()}
 
-          {platform.supports_folder_move && confirmState.mode === "folder" && (
-            <div className="dest-bar">
-              <span
-                className="dest-value"
-                title={confirmState.folder ? formatPath(confirmState.folder) : undefined}
-              >
-                {confirmState.folder ? formatPath(confirmState.folder) : "No folder selected"}
-              </span>
-              <button
-                type="button"
-                className="m3-btn m3-btn-outlined"
-                onClick={() => {
-                  void pickFolder("Choose quarantine folder", (folder) =>
-                    setConfirmState((prev) => (prev ? { ...prev, folder } : prev))
-                  );
-                }}
-              >
-                <FolderOpenIcon className="btn-glyph" />
-                Choose folder…
-              </button>
-            </div>
-          )}
+          {effectiveSupportsFolderMove && confirmState.mode === "folder" && (() => {
+            const usingSaf = isAndroidScoped && settings.androidUseSafMove;
+            const currentLabel = usingSaf
+              ? confirmState.safLabel || "No folder selected"
+              : confirmState.folder
+                ? formatPath(confirmState.folder)
+                : "No folder selected";
+            const invalidMediaStorePath =
+              isAndroidScoped &&
+              !usingSaf &&
+              Boolean(confirmState.folder) &&
+              !isAndroidMediaStoreFolderPath(confirmState.folder!);
+            return (
+              <>
+                <div className="dest-bar">
+                  <span
+                    className="dest-value"
+                    title={currentLabel !== "No folder selected" ? currentLabel : undefined}
+                  >
+                    {currentLabel}
+                  </span>
+                  <button
+                    type="button"
+                    className="m3-btn m3-btn-outlined"
+                    onClick={() => {
+                      void pickQuarantineFolder((picked) =>
+                        setConfirmState((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                folder: picked.path !== null ? picked.path : prev.folder,
+                                safUri: picked.safUri !== null ? picked.safUri : prev.safUri,
+                                safLabel:
+                                  picked.safLabel !== null ? picked.safLabel : prev.safLabel,
+                              }
+                            : prev
+                        )
+                      );
+                    }}
+                  >
+                    <FolderOpenIcon className="btn-glyph" />
+                    Choose folder…
+                  </button>
+                </div>
+                {invalidMediaStorePath && (
+                  <p className="danger-note">
+                    On Android 11+, destination must be inside Pictures/ or DCIM/ (or enable SAF in Settings).
+                  </p>
+                )}
+              </>
+            );
+          })()}
 
           {confirmState.mode === "permanent" && (
             <p className="danger-note">Permanent — files cannot be recovered from Trash.</p>
           )}
 
-          {platform.supports_prune_empty && (
+          {effectiveSupportsPruneEmpty && (
             <div className="dialog-option">
               <span>Remove empty subfolders</span>
               <Switch
@@ -657,7 +826,13 @@ export function App() {
               className={`m3-btn ${
                 confirmState.mode === "permanent" ? "m3-btn-danger" : "m3-btn-filled"
               }`}
-              disabled={confirmState.mode === "folder" && !confirmState.folder}
+              disabled={
+                confirmState.mode === "folder" &&
+                (isAndroidScoped && settings.androidUseSafMove
+                  ? !confirmState.safUri
+                  : !confirmState.folder ||
+                    (isAndroidScoped && !isAndroidMediaStoreFolderPath(confirmState.folder)))
+              }
               onClick={handleCleanup}
             >
               {confirmState.mode === "permanent"
@@ -673,7 +848,11 @@ export function App() {
       {browserReq && (
         <FolderBrowserModal
           title={browserReq.title}
-          suggestedFolders={platform.suggested_folders}
+          suggestedFolders={browserReq.suggestedFolders ?? platform.suggested_folders}
+          initialPath={browserReq.initialPath}
+          allowNewPath={browserReq.allowNewPath}
+          helperNote={browserReq.helperNote}
+          validatePath={browserReq.validatePath}
           storageGranted={storageGranted}
           onRequestStorageAccess={requestStorageAccess}
           onClose={() => setBrowserReq(null)}

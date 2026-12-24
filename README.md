@@ -9,7 +9,7 @@ Prebuilt binaries are available on the [Releases](https://github.com/honneground
 - **Windows** (`x64` / `arm64` `.exe`)
 - **macOS** (Apple Silicon `.dmg` installer)
 - **Linux** (`x64` / `arm64` binary)
-- **Android** (`arm64` / `x64` APK, `minSdkVersion 24` — uses standard Photos permission with native Android Trash and Delete via MediaStore; no All files access required)
+- **Android** (`arm64` / `x64` APK, `minSdkVersion 24` — uses standard Photos permission without All files access: Android 11+ supports native Trash, Delete, and Folder moves under `Pictures/` or `DCIM/` via MediaStore, with optional SAF mode in Settings for any folder; Android 10 and below support direct Delete and Folder moves)
 
 > **macOS first launch**: Because releases are ad-hoc signed without paid Apple notarization, if macOS reports that the app is damaged after dragging it to **Applications**, clear the quarantine attribute once in Terminal:
 > ```sh

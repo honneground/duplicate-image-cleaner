@@ -7,6 +7,10 @@ import type { DirectoryListing } from "../types.ts";
 type FolderBrowserModalProps = {
   title: string;
   suggestedFolders: string[];
+  initialPath?: string;
+  allowNewPath?: boolean;
+  helperNote?: string;
+  validatePath?: (path: string) => string | null;
   storageGranted: boolean;
   onRequestStorageAccess: () => void;
   onSelect: (path: string) => void;
@@ -23,16 +27,26 @@ function labelForPreset(path: string): string {
 export function FolderBrowserModal({
   title,
   suggestedFolders,
+  initialPath,
+  allowNewPath = false,
+  helperNote,
+  validatePath,
   storageGranted,
   onRequestStorageAccess,
   onSelect,
   onClose,
 }: FolderBrowserModalProps) {
-  const initial = suggestedFolders[0] ?? "/storage/emulated/0";
+  const initial = initialPath || suggestedFolders[0] || "/storage/emulated/0";
   const [pathInput, setPathInput] = useState(initial);
   const [listing, setListing] = useState<DirectoryListing | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const selectedCandidate = allowNewPath
+    ? pathInput.trim()
+    : listing?.current ?? pathInput.trim();
+  const validationError =
+    validatePath && selectedCandidate ? validatePath(selectedCandidate) : null;
 
   async function loadDir(target: string) {
     setLoading(true);
@@ -42,7 +56,11 @@ export function FolderBrowserModal({
       setListing(result);
       setPathInput(result.current);
     } catch (err) {
-      setError(String(err));
+      if (allowNewPath) {
+        setListing(null);
+      } else {
+        setError(String(err));
+      }
     } finally {
       setLoading(false);
     }
@@ -63,6 +81,8 @@ export function FolderBrowserModal({
   return (
     <Modal ariaLabel={title} onClose={onClose}>
       <h2 className="dialog-title">{title}</h2>
+
+      {helperNote && <p className="browser-summary">{helperNote}</p>}
 
       {!storageGranted && (
         <div className="permission-banner" role="alert">
@@ -114,7 +134,7 @@ export function FolderBrowserModal({
         </button>
       </div>
 
-      {error && <p className="danger-note">{error}</p>}
+      {(validationError || error) && <p className="danger-note">{validationError || error}</p>}
 
       <div className="browser-list" aria-busy={loading}>
         {listing?.parent && (
@@ -130,6 +150,9 @@ export function FolderBrowserModal({
         {!loading && listing && listing.entries.length === 0 && !error && (
           <div className="browser-empty">No subfolders</div>
         )}
+        {!loading && allowNewPath && !listing && !validationError && selectedCandidate && (
+          <div className="browser-empty">New subfolder will be created when moving files</div>
+        )}
         {listing?.entries.map((entry) => (
           <button
             key={entry.path}
@@ -143,7 +166,7 @@ export function FolderBrowserModal({
         ))}
       </div>
 
-      {listing && storageGranted && (
+      {listing && storageGranted && (!allowNewPath || pathInput.trim() === listing.current) && (
         <p className="browser-summary tabular">
           {listing.image_count} {listing.image_count === 1 ? "image" : "images"} in this folder
         </p>
@@ -156,8 +179,8 @@ export function FolderBrowserModal({
         <button
           type="button"
           className="m3-btn m3-btn-filled"
-          disabled={!listing && !pathInput.trim()}
-          onClick={() => onSelect(listing?.current ?? pathInput.trim())}
+          disabled={!selectedCandidate || Boolean(validationError)}
+          onClick={() => onSelect(selectedCandidate)}
         >
           Select folder
         </button>

@@ -92,6 +92,7 @@ const mainActivityKt = `package ${pkgName}
 import android.Manifest
 import android.app.Activity
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -105,6 +106,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
@@ -118,6 +120,7 @@ import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -126,8 +129,16 @@ class MainActivity : TauriActivity() {
 
   private var webViewRef: WebView? = null
   private lateinit var mediaActionLauncher: ActivityResultLauncher<IntentSenderRequest>
+  private lateinit var mediaMoveLauncher: ActivityResultLauncher<IntentSenderRequest>
+  private lateinit var safTreeLauncher: ActivityResultLauncher<Intent>
+  private lateinit var safDeleteLauncher: ActivityResultLauncher<IntentSenderRequest>
   private var pendingCleanupCount: Int = 0
   private var pendingCleanupSkipped: Int = 0
+  private var pendingMoveUris: ArrayList<Uri> = ArrayList()
+  private var pendingMoveRelPath: String = ""
+  private var pendingMoveSkipped: Int = 0
+  private var pendingSafCount: Int = 0
+  private var pendingSafSkipped: Int = 0
   private val prefsName = "dic_permissions"
   private val prefRequestedPhotos = "requested_photos"
   private val reqPhotosCode = 1001
@@ -157,6 +168,79 @@ class MainActivity : TauriActivity() {
       }
       pendingCleanupCount = 0
       pendingCleanupSkipped = 0
+    }
+
+    mediaMoveLauncher = registerForActivityResult(
+      ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+      val uris = ArrayList(pendingMoveUris)
+      val relPath = pendingMoveRelPath
+      val skipped = pendingMoveSkipped
+      pendingMoveUris.clear()
+      pendingMoveRelPath = ""
+      pendingMoveSkipped = 0
+
+      if (result.resultCode != Activity.RESULT_OK) {
+        emitMediaCleanupResult(
+          ok = false,
+          count = 0,
+          skipped = 0,
+          cancelled = true,
+          error = ""
+        )
+        return@registerForActivityResult
+      }
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Thread {
+          applyMediaRelativePathMove(uris, relPath, skipped)
+        }.start()
+      } else {
+        emitMediaCleanupResult(false, 0, skipped, false, "MediaStore move requires Android 11+")
+      }
+    }
+
+    safTreeLauncher = registerForActivityResult(
+      ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+      val treeUri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+      if (treeUri == null) {
+        emitSafFolderResult(uri = "", label = "", cancelled = true)
+        return@registerForActivityResult
+      }
+      try {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        contentResolver.takePersistableUriPermission(treeUri, flags)
+      } catch (_: Exception) {
+      }
+      val label = describeSafTreeUri(treeUri)
+      emitSafFolderResult(uri = treeUri.toString(), label = label, cancelled = false)
+    }
+
+    safDeleteLauncher = registerForActivityResult(
+      ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+      val count = pendingSafCount
+      val skipped = pendingSafSkipped
+      pendingSafCount = 0
+      pendingSafSkipped = 0
+      if (result.resultCode == Activity.RESULT_OK) {
+        emitMediaCleanupResult(
+          ok = true,
+          count = count,
+          skipped = skipped,
+          cancelled = false,
+          error = ""
+        )
+      } else {
+        emitMediaCleanupResult(
+          ok = false,
+          count = 0,
+          skipped = skipped,
+          cancelled = true,
+          error = "Copied to destination folder, but original deletion was cancelled"
+        )
+      }
     }
 
     WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -425,6 +509,414 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun emitSafFolderResult(
+    uri: String,
+    label: String,
+    cancelled: Boolean
+  ) {
+    val payload = JSONObject()
+      .put("uri", uri)
+      .put("label", label)
+      .put("cancelled", cancelled)
+      .toString()
+    runOnUiThread {
+      webViewRef?.evaluateJavascript(
+        "window.dispatchEvent(new CustomEvent('android-saf-folder',{detail:$payload}));",
+        null
+      )
+    }
+  }
+
+  private fun describeSafTreeUri(treeUri: Uri): String {
+    return try {
+      val docId = DocumentsContract.getTreeDocumentId(treeUri)
+      when {
+        docId == "primary:" -> "/storage/emulated/0"
+        docId.startsWith("primary:") -> "/storage/emulated/0/\${docId.removePrefix("primary:").trim('/')}"
+        else -> docId
+      }
+    } catch (_: Exception) {
+      treeUri.lastPathSegment ?: treeUri.toString()
+    }
+  }
+
+  private fun normalizeMediaRelativePath(rawTarget: String): String? {
+    val cleaned = rawTarget.replace("\\\\", "/").trim().trimEnd('/')
+    val withoutPrefix = when {
+      cleaned == "/storage/emulated/0" || cleaned == "/sdcard" -> return null
+      cleaned.startsWith("/storage/emulated/0/") -> cleaned.removePrefix("/storage/emulated/0/")
+      cleaned.startsWith("/sdcard/") -> cleaned.removePrefix("/sdcard/")
+      else -> cleaned.trimStart('/')
+    }
+    if (withoutPrefix.isEmpty()) return null
+    val segments = withoutPrefix.split('/').filter { it.isNotEmpty() }
+    if (segments.isEmpty()) return null
+    if (segments.any { it == "." || it == ".." || it.contains('\\u0000') }) return null
+    val root = when (segments[0].lowercase()) {
+      "pictures" -> "Pictures"
+      "dcim" -> "DCIM"
+      else -> return null
+    }
+    val normalized = if (segments.size == 1) {
+      "$root/"
+    } else {
+      "$root/\${segments.drop(1).joinToString("/")}/"
+    }
+    return normalized
+  }
+
+  private fun splitFileName(name: String): Pair<String, String> {
+    val dot = name.lastIndexOf('.')
+    return if (dot > 0 && dot < name.length - 1) {
+      name.substring(0, dot) to name.substring(dot)
+    } else {
+      name to ""
+    }
+  }
+
+  private fun queryDisplayName(uri: Uri): String? {
+    return try {
+      contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+      }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  private fun applyMediaRelativePathMove(uris: List<Uri>, relPath: String, initialSkipped: Int) {
+    var moved = 0
+    var failed = initialSkipped
+    var lastError = ""
+    for (uri in uris) {
+      try {
+        val values = ContentValues().apply {
+          put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+        }
+        val directUpdated = try {
+          contentResolver.update(uri, values, null, null)
+        } catch (_: Exception) {
+          0
+        }
+        if (directUpdated > 0) {
+          moved++
+          continue
+        }
+
+        val currentName = queryDisplayName(uri) ?: "image"
+        val (stem, ext) = splitFileName(currentName)
+        var renamed = false
+        for (i in 1..999) {
+          val candidate = "$stem ($i)$ext"
+          val retryValues = ContentValues().apply {
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, candidate)
+          }
+          val updated = try {
+            contentResolver.update(uri, retryValues, null, null)
+          } catch (_: Exception) {
+            0
+          }
+          if (updated > 0) {
+            renamed = true
+            break
+          }
+        }
+        if (renamed) {
+          moved++
+        } else {
+          failed++
+          lastError = "Could not move $currentName into $relPath"
+        }
+      } catch (e: Exception) {
+        failed++
+        lastError = e.message ?: "Failed to update MediaStore path"
+      }
+    }
+    emitMediaCleanupResult(
+      ok = moved > 0,
+      count = moved,
+      skipped = failed,
+      cancelled = false,
+      error = if (moved == 0) lastError.ifEmpty { "Could not move selected photos" } else ""
+    )
+  }
+
+  private fun startMediaMoveToFolder(pathsJson: String, targetDir: String) {
+    Thread {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+        emitMediaCleanupResult(false, 0, 0, false, "MediaStore move requires Android 11+")
+        return@Thread
+      }
+      val relPath = normalizeMediaRelativePath(targetDir)
+      if (relPath == null) {
+        emitMediaCleanupResult(
+          false,
+          0,
+          0,
+          false,
+          "Destination must be inside Pictures/ or DCIM/ (or enable SAF in Settings)"
+        )
+        return@Thread
+      }
+      val paths = try {
+        val arr = JSONArray(pathsJson)
+        List(arr.length()) { i -> arr.getString(i) }
+      } catch (e: Exception) {
+        emitMediaCleanupResult(false, 0, 0, false, "Invalid move request: \${e.message}")
+        return@Thread
+      }
+      if (paths.isEmpty()) {
+        emitMediaCleanupResult(false, 0, 0, false, "No files selected")
+        return@Thread
+      }
+
+      val uris = ArrayList<Uri>(paths.size)
+      var skipped = 0
+      for (p in paths) {
+        val uri = resolveMediaUri(p)
+        if (uri != null) {
+          uris.add(uri)
+        } else {
+          skipped++
+        }
+      }
+      if (uris.isEmpty()) {
+        emitMediaCleanupResult(
+          false,
+          0,
+          skipped,
+          false,
+          "Selected photos were not found in Android MediaStore"
+        )
+        return@Thread
+      }
+
+      try {
+        val pendingIntent = MediaStore.createWriteRequest(contentResolver, uris)
+        runOnUiThread {
+          pendingMoveUris = uris
+          pendingMoveRelPath = relPath
+          pendingMoveSkipped = skipped
+          try {
+            val request = IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+            mediaMoveLauncher.launch(request)
+          } catch (e: Exception) {
+            pendingMoveUris.clear()
+            pendingMoveRelPath = ""
+            pendingMoveSkipped = 0
+            emitMediaCleanupResult(false, 0, skipped, false, e.message ?: "Could not open system confirmation")
+          }
+        }
+      } catch (e: Exception) {
+        emitMediaCleanupResult(false, 0, skipped, false, e.message ?: "MediaStore write request failed")
+      }
+    }.start()
+  }
+
+  private fun startSafMoveToFolder(pathsJson: String, treeUriString: String) {
+    Thread {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+        emitMediaCleanupResult(false, 0, 0, false, "SAF move is only used on Android 11+")
+        return@Thread
+      }
+      val paths = try {
+        val arr = JSONArray(pathsJson)
+        List(arr.length()) { i -> arr.getString(i) }
+      } catch (e: Exception) {
+        emitMediaCleanupResult(false, 0, 0, false, "Invalid move request: \${e.message}")
+        return@Thread
+      }
+      if (paths.isEmpty()) {
+        emitMediaCleanupResult(false, 0, 0, false, "No files selected")
+        return@Thread
+      }
+      val treeUri = try {
+        Uri.parse(treeUriString)
+      } catch (_: Exception) {
+        emitMediaCleanupResult(false, 0, 0, false, "Invalid destination folder URI")
+        return@Thread
+      }
+      val treeDocId = try {
+        DocumentsContract.getTreeDocumentId(treeUri)
+      } catch (_: Exception) {
+        emitMediaCleanupResult(false, 0, 0, false, "Destination folder permission is invalid. Choose it again.")
+        return@Thread
+      }
+      val treeDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+      val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+
+      val existingNames = HashSet<String>()
+      try {
+        contentResolver.query(
+          childrenUri,
+          arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+          null,
+          null,
+          null
+        )?.use { cursor ->
+          while (cursor.moveToNext()) {
+            val name = cursor.getString(0)
+            if (!name.isNullOrEmpty()) existingNames.add(name.lowercase())
+          }
+        }
+      } catch (_: SecurityException) {
+        emitMediaCleanupResult(false, 0, 0, false, "Folder permission expired. Choose the destination folder again.")
+        return@Thread
+      } catch (e: Exception) {
+        emitMediaCleanupResult(false, 0, 0, false, e.message ?: "Could not access destination folder")
+        return@Thread
+      }
+
+      val urisToDelete = ArrayList<Uri>(paths.size)
+      var failed = 0
+      var lastError = ""
+      val buffer = ByteArray(64 * 1024)
+
+      for (p in paths) {
+        val src = File(p)
+        if (!src.isFile) {
+          failed++
+          lastError = "File missing: \${src.name}"
+          continue
+        }
+        val mediaUri = resolveMediaUri(p)
+        if (mediaUri == null) {
+          failed++
+          lastError = "Not found in MediaStore: \${src.name}"
+          continue
+        }
+        val expectedLength = src.length()
+        val (stem, ext) = splitFileName(src.name)
+        var candidateName = src.name
+        var suffix = 1
+        while (existingNames.contains(candidateName.lowercase()) && suffix <= 9999) {
+          candidateName = "$stem ($suffix)$ext"
+          suffix++
+        }
+        val cleanExt = ext.removePrefix(".").lowercase()
+        val mime = if (cleanExt.isNotEmpty()) {
+          MimeTypeMap.getSingleton().getMimeTypeFromExtension(cleanExt) ?: "application/octet-stream"
+        } else {
+          "application/octet-stream"
+        }
+
+        var createdUri: Uri? = null
+        try {
+          createdUri = DocumentsContract.createDocument(contentResolver, treeDocUri, mime, candidateName)
+          if (createdUri == null) {
+            failed++
+            lastError = "Could not create $candidateName"
+            continue
+          }
+          var copied = 0L
+          contentResolver.openOutputStream(createdUri, "w")?.use { out ->
+            FileInputStream(src).use { input ->
+              while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                out.write(buffer, 0, read)
+                copied += read
+              }
+              out.flush()
+            }
+          } ?: throw IllegalStateException("Could not open destination output stream")
+
+          if (copied != expectedLength) {
+            try {
+              DocumentsContract.deleteDocument(contentResolver, createdUri)
+            } catch (_: Exception) {
+            }
+            failed++
+            lastError = "Copy verification failed for \${src.name}"
+            continue
+          }
+          existingNames.add(candidateName.lowercase())
+          urisToDelete.add(mediaUri)
+        } catch (e: Exception) {
+          if (createdUri != null) {
+            try {
+              DocumentsContract.deleteDocument(contentResolver, createdUri)
+            } catch (_: Exception) {
+            }
+          }
+          failed++
+          lastError = e.message ?: "Failed to copy \${src.name}"
+        }
+      }
+
+      if (urisToDelete.isEmpty()) {
+        emitMediaCleanupResult(
+          false,
+          0,
+          failed,
+          false,
+          lastError.ifEmpty { "Could not copy selected photos to destination folder" }
+        )
+        return@Thread
+      }
+
+      try {
+        val pendingIntent = MediaStore.createDeleteRequest(contentResolver, urisToDelete)
+        runOnUiThread {
+          pendingSafCount = urisToDelete.size
+          pendingSafSkipped = failed
+          try {
+            val request = IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+            safDeleteLauncher.launch(request)
+          } catch (e: Exception) {
+            pendingSafCount = 0
+            pendingSafSkipped = 0
+            emitMediaCleanupResult(
+              false,
+              0,
+              failed,
+              false,
+              "Copied \${urisToDelete.size} file(s), but could not open delete confirmation: \${e.message}"
+            )
+          }
+        }
+      } catch (e: Exception) {
+        emitMediaCleanupResult(
+          false,
+          0,
+          failed,
+          false,
+          "Copied \${urisToDelete.size} file(s), but delete request failed: \${e.message}"
+        )
+      }
+    }.start()
+  }
+
+  private fun notifyMediaScan(pathsJson: String) {
+    Thread {
+      try {
+        val arr = JSONArray(pathsJson)
+        val paths = Array(arr.length()) { i -> arr.getString(i) }
+        if (paths.isNotEmpty()) {
+          MediaScannerConnection.scanFile(this, paths, null, null)
+        }
+      } catch (_: Exception) {
+      }
+    }.start()
+  }
+
+  private fun launchSafFolderPicker() {
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+      addFlags(
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+          Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+          Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+          Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+      )
+    }
+    try {
+      safTreeLauncher.launch(intent)
+    } catch (_: Exception) {
+      emitSafFolderResult(uri = "", label = "", cancelled = true)
+    }
+  }
+
   private fun openFolderInFileManager(rawPath: String): Boolean {
     return try {
       val file = File(rawPath)
@@ -534,11 +1026,34 @@ class MainActivity : TauriActivity() {
     fun supportsTrash(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
     @JavascriptInterface
+    fun apiLevel(): Int = Build.VERSION.SDK_INT
+
+    @JavascriptInterface
     fun openFolder(path: String): Boolean = openFolderInFileManager(path)
+
+    @JavascriptInterface
+    fun pickSafFolder() {
+      runOnUiThread { launchSafFolderPicker() }
+    }
 
     @JavascriptInterface
     fun mediaCleanup(pathsJson: String, mode: String) {
       startMediaCleanup(pathsJson, mode)
+    }
+
+    @JavascriptInterface
+    fun mediaMoveToFolder(pathsJson: String, targetPath: String) {
+      startMediaMoveToFolder(pathsJson, targetPath)
+    }
+
+    @JavascriptInterface
+    fun mediaSafMove(pathsJson: String, treeUri: String) {
+      startSafMoveToFolder(pathsJson, treeUri)
+    }
+
+    @JavascriptInterface
+    fun scanMediaPaths(pathsJson: String) {
+      notifyMediaScan(pathsJson)
     }
   }
 }

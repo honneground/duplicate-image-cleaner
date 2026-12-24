@@ -11,6 +11,7 @@ import { formatPath } from "../types.ts";
 type SettingsViewProps = {
   settings: AppSettings;
   isDark: boolean;
+  isAndroidScoped: boolean;
   supportsTrash: boolean;
   supportsFolderMove: boolean;
   supportsPruneEmpty: boolean;
@@ -21,6 +22,7 @@ type SettingsViewProps = {
 export function SettingsView({
   settings,
   isDark,
+  isAndroidScoped,
   supportsTrash,
   supportsFolderMove,
   supportsPruneEmpty,
@@ -179,19 +181,49 @@ export function SettingsView({
             );
           })()}
 
-          {supportsFolderMove && settings.defaultCleanupMode === "folder" && (
-            <div className="setting-row setting-subrow">
+          {isAndroidScoped && (
+            <div className="setting-row is-toggle-row">
               <div className="setting-copy">
-                <span className="setting-sub" title={settings.defaultDestination ? formatPath(settings.defaultDestination) : undefined}>
-                  {settings.defaultDestination ? formatPath(settings.defaultDestination) : "No folder selected"}
+                <span className="setting-title">Move to any folder (SAF)</span>
+                <span className="setting-sub is-wrap">
+                  Allow moving outside Pictures/ and DCIM/ via Android folder picker
                 </span>
               </div>
-              <button type="button" className="m3-btn m3-btn-outlined" onClick={onPickDestination}>
-                <FolderOpenIcon className="btn-glyph" />
-                Choose folder…
-              </button>
+              <Switch
+                checked={settings.androidUseSafMove}
+                ariaLabel="Move to any folder using Android SAF"
+                onChange={(val) => update("androidUseSafMove", val)}
+              />
             </div>
           )}
+
+          {supportsFolderMove && settings.defaultCleanupMode === "folder" && (() => {
+            const usingSaf = isAndroidScoped && settings.androidUseSafMove;
+            const currentLabel = usingSaf
+              ? settings.androidSafTreeLabel || "No folder selected"
+              : settings.defaultDestination
+                ? formatPath(settings.defaultDestination)
+                : "No folder selected";
+            return (
+              <div className="setting-row setting-subrow is-wrap">
+                <div className="setting-copy">
+                  <span
+                    className="setting-sub is-wrap"
+                    title={currentLabel !== "No folder selected" ? currentLabel : undefined}
+                  >
+                    {currentLabel}
+                  </span>
+                  {isAndroidScoped && !usingSaf && (
+                    <span className="setting-sub is-wrap">Must be under Pictures/ or DCIM/</span>
+                  )}
+                </div>
+                <button type="button" className="m3-btn m3-btn-outlined" onClick={onPickDestination}>
+                  <FolderOpenIcon className="btn-glyph" />
+                  Choose folder…
+                </button>
+              </div>
+            );
+          })()}
 
           {supportsPruneEmpty && (
             <div className="setting-row">
