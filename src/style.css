@@ -538,6 +538,10 @@ body.is-reordering * {
   color: var(--md-sys-color-primary);
 }
 
+:root[data-theme="dark"] .m3-btn-outlined {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 7%, transparent);
+}
+
 .m3-btn-text {
   background: transparent;
   color: var(--md-sys-color-primary);
@@ -1447,6 +1451,57 @@ body.is-reordering * {
 .setting-row.is-toggle-row {
   flex-wrap: nowrap;
   align-items: center;
+}
+
+.setting-row.is-inline-action {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.setting-row.is-inline-action > .m3-btn,
+.setting-row.is-inline-action > .m3-tag,
+.setting-row.is-inline-action > .m3-select-trigger {
+  flex-shrink: 0;
+}
+
+.setting-row.is-inline-action .setting-copy,
+.setting-row.is-inline-action .about-brand {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.setting-row.is-inline-action .setting-title {
+  overflow-wrap: break-word;
+}
+
+.setting-label-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.setting-help-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.format-help-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.format-ext-list {
+  font: 12px/1.3 ui-monospace, Consolas, monospace;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+@media (max-width: 760px) {
+  .setting-row.is-inline-action > .m3-btn {
+    padding: 0 14px;
+  }
 }
 
 .setting-subrow {

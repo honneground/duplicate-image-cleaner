@@ -7,7 +7,15 @@ import {
   openAndroidInstallSettings,
   type AndroidUpdateProgress,
 } from "../androidBridge.ts";
-import { AppMark, CheckIcon, CopyIcon, ExternalLinkIcon, FolderOpenIcon, TuneIcon } from "./Icons.tsx";
+import {
+  AppMark,
+  CheckIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  FolderOpenIcon,
+  HelpIcon,
+  TuneIcon,
+} from "./Icons.tsx";
 import { KeepRuleModal } from "./KeepRuleModal.tsx";
 import { Modal } from "./Modal.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
@@ -52,6 +60,52 @@ type SettingsViewProps = {
   onInstallPwa?: () => Promise<void>;
 };
 
+type FormatDetail = {
+  id: string;
+  label: string;
+  extensions: string;
+  description: string;
+};
+
+const FORMAT_DETAILS: FormatDetail[] = [
+  {
+    id: "jpg",
+    label: "JPG",
+    extensions: ".jpg, .jpeg, .jpe, .jfif",
+    description: "Standard photos; EXIF orientation is applied in Standard mode.",
+  },
+  {
+    id: "png",
+    label: "PNG",
+    extensions: ".png, .apng",
+    description: "8-bit/16-bit PNG and 8-bit animated APNG (16-bit APNG is skipped).",
+  },
+  {
+    id: "gif",
+    label: "GIF",
+    extensions: ".gif",
+    description: "Static and animated images; Standard mode compares every frame.",
+  },
+  {
+    id: "webp",
+    label: "WebP",
+    extensions: ".webp",
+    description: "Static and animated WebP images.",
+  },
+  {
+    id: "bmp",
+    label: "BMP",
+    extensions: ".bmp",
+    description: "Uncompressed and standard bitmap images.",
+  },
+  {
+    id: "tiff",
+    label: "TIFF",
+    extensions: ".tif, .tiff",
+    description: "Standard TIFF images.",
+  },
+];
+
 export function SettingsView({
   appVersion,
   os,
@@ -73,6 +127,7 @@ export function SettingsView({
   onInstallPwa,
 }: SettingsViewProps) {
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  const [formatsHelpOpen, setFormatsHelpOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
@@ -323,7 +378,18 @@ export function SettingsView({
           </div>
 
           <div className="setting-row is-wrap">
-            <span className="setting-title">Formats</span>
+            <div className="setting-label-cluster">
+              <span className="setting-title">Formats</span>
+              <button
+                type="button"
+                className="m3-icon-btn setting-help-btn"
+                aria-label="About supported image formats"
+                title="Supported formats"
+                onClick={() => setFormatsHelpOpen(true)}
+              >
+                <HelpIcon className="btn-glyph" />
+              </button>
+            </div>
             <div className="filter-chips" role="group" aria-label="Enabled formats">
               {FORMAT_GROUPS.map((group) => {
                 const active = settings.enabledFormats.includes(group.id);
@@ -347,7 +413,7 @@ export function SettingsView({
         <section className="settings-group">
           <h2 className="settings-heading">Cleanup</h2>
 
-          <div className="setting-row is-wrap">
+          <div className="setting-row is-inline-action">
             <span className="setting-title">Default keep rule</span>
             <button
               type="button"
@@ -416,7 +482,7 @@ export function SettingsView({
                 ? formatPath(settings.defaultDestination)
                 : "No folder selected";
             return (
-              <div className="setting-row setting-subrow is-wrap">
+              <div className="setting-row setting-subrow is-inline-action">
                 <div className="setting-copy">
                   <span
                     className="setting-sub is-wrap"
@@ -456,7 +522,7 @@ export function SettingsView({
         <section className="settings-group">
           <h2 className="settings-heading">About</h2>
 
-          <div className="setting-row is-wrap">
+          <div className="setting-row is-inline-action">
             <div className="about-brand">
               <AppMark className="about-app-icon" />
               <div className="setting-copy">
@@ -509,7 +575,7 @@ export function SettingsView({
           )}
 
           {canInstallPwa && onInstallPwa && (
-            <div className="setting-row is-wrap">
+            <div className="setting-row is-inline-action">
               <div className="setting-copy">
                 <span className="setting-title">Install web app</span>
                 <span className="setting-sub is-wrap">
@@ -527,7 +593,7 @@ export function SettingsView({
           )}
 
           {(canSelfInstall || installedPath) && (
-            <div className="setting-row is-wrap">
+            <div className="setting-row is-inline-action">
               <div className="setting-copy">
                 <span className="setting-title">
                   {os === "linux" ? "Install to Applications" : "Install to this PC"}
@@ -565,14 +631,14 @@ export function SettingsView({
             </div>
           )}
 
-          <div className="setting-row is-wrap">
+          <div className="setting-row is-inline-action">
             <div className="setting-copy">
               <span className="setting-title">GitHub</span>
               <span className="setting-sub">honneground/duplicate-image-cleaner</span>
             </div>
             <button
               type="button"
-              className="m3-btn m3-btn-text"
+              className="m3-btn m3-btn-outlined"
               onClick={() => onOpenUrl(REPO_URL)}
             >
               <ExternalLinkIcon className="btn-glyph" />
@@ -707,6 +773,35 @@ export function SettingsView({
                 {updatingApp ? "Updating…" : "Download & update"}
               </button>
             ) : null}
+          </div>
+        </Modal>
+      )}
+
+      {formatsHelpOpen && (
+        <Modal ariaLabel="Supported formats" onClose={() => setFormatsHelpOpen(false)}>
+          <h2 className="dialog-title">Supported formats</h2>
+          <div className="compare-help-list">
+            {FORMAT_DETAILS.map((fmt) => (
+              <div key={fmt.id} className="compare-help-item">
+                <div className="format-help-row">
+                  <span className="m3-tag">{fmt.label}</span>
+                  <code className="format-ext-list">{fmt.extensions}</code>
+                </div>
+                <p>{fmt.description}</p>
+              </div>
+            ))}
+          </div>
+          <p className="muted-sm">
+            Standard mode compares oriented decoded pixels across formats (skipping images over 512 MiB decoded, or 256 MiB in web browsers). Fast mode matches identical file bytes.
+          </p>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="m3-btn m3-btn-filled"
+              onClick={() => setFormatsHelpOpen(false)}
+            >
+              Got it
+            </button>
           </div>
         </Modal>
       )}
