@@ -166,7 +166,7 @@ fn rgb_to_colorref(rgb: (u8, u8, u8)) -> u32 {
 
 #[cfg(target_os = "windows")]
 fn apply_windows_titlebar_colors(
-    window: &tauri::Window,
+    window: &tauri::WebviewWindow,
     caption_rgb: Option<(u8, u8, u8)>,
     text_rgb: Option<(u8, u8, u8)>,
 ) {
@@ -212,38 +212,143 @@ fn apply_windows_titlebar_colors(
     }
 }
 
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+#[derive(Debug, PartialEq, Eq)]
+struct CachedWindowTheme {
+    mode: String,
+    caption: Option<String>,
+    text: Option<String>,
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+fn format_cached_theme(mode: &str, caption: Option<&str>, text: Option<&str>) -> String {
+    let mut out = format!("mode={mode}\n");
+    if let Some(c) = caption {
+        out.push_str(&format!("caption={c}\n"));
+    }
+    if let Some(t) = text {
+        out.push_str(&format!("text={t}\n"));
+    }
+    out
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+fn parse_cached_theme(content: &str) -> CachedWindowTheme {
+    let mut mode = "system".to_string();
+    let mut caption = None;
+    let mut text = None;
+    for line in content.lines() {
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let v = v.trim();
+        if v.is_empty() {
+            continue;
+        }
+        match k.trim() {
+            "mode" => mode = v.to_string(),
+            "caption" => caption = Some(v.to_string()),
+            "text" => text = Some(v.to_string()),
+            _ => {}
+        }
+    }
+    CachedWindowTheme { mode, caption, text }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn cached_theme_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    use tauri::Manager;
+    app.path().app_config_dir().ok().map(|d| d.join("theme.ini"))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn load_cached_window_theme(app: &tauri::AppHandle) -> Option<CachedWindowTheme> {
+    let path = cached_theme_path(app)?;
+    let content = fs::read_to_string(path).ok()?;
+    Some(parse_cached_theme(&content))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn save_cached_window_theme(
+    app: &tauri::AppHandle,
+    mode: &str,
+    caption: Option<&str>,
+    text: Option<&str>,
+) {
+    if let Some(path) = cached_theme_path(app) {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(path, format_cached_theme(mode, caption, text));
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn apply_window_theme_inner(
+    window: &tauri::WebviewWindow,
+    mode: &str,
+    caption_color: Option<&str>,
+    text_color: Option<&str>,
+) -> Result<(), String> {
+    let theme = match mode {
+        "dark" => Some(tauri::Theme::Dark),
+        "light" => Some(tauri::Theme::Light),
+        _ => None,
+    };
+    window
+        .set_theme(theme)
+        .map_err(|e| format!("Could not update window theme: {e}"))?;
+
+    let caption_rgb = caption_color.and_then(parse_hex_rgb);
+    let text_rgb = text_color.and_then(parse_hex_rgb);
+    if let Some((r, g, b)) = caption_rgb {
+        let _ = window.set_background_color(Some(tauri::window::Color(r, g, b, 255)));
+    }
+    #[cfg(target_os = "windows")]
+    apply_windows_titlebar_colors(window, caption_rgb, text_rgb);
+    Ok(())
+}
+
 #[tauri::command]
 fn set_window_theme(
-    #[allow(unused_variables)] window: tauri::Window,
+    #[allow(unused_variables)] app: tauri::AppHandle,
+    #[allow(unused_variables)] window: tauri::WebviewWindow,
     #[allow(unused_variables)] mode: String,
     #[allow(unused_variables)] caption_color: Option<String>,
     #[allow(unused_variables)] text_color: Option<String>,
 ) -> Result<(), String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let theme = match mode.as_str() {
-            "dark" => Some(tauri::Theme::Dark),
-            "light" => Some(tauri::Theme::Light),
-            _ => None,
-        };
-        window
-            .set_theme(theme)
-            .map_err(|e| format!("Could not update window theme: {e}"))?;
-
-        let caption_rgb = caption_color.as_deref().and_then(parse_hex_rgb);
-        let text_rgb = text_color.as_deref().and_then(parse_hex_rgb);
-        if let Some((r, g, b)) = caption_rgb {
-            let _ = window.set_background_color(Some(tauri::window::Color(r, g, b, 255)));
-        }
-        #[cfg(target_os = "windows")]
-        apply_windows_titlebar_colors(&window, caption_rgb, text_rgb);
+        apply_window_theme_inner(
+            &window,
+            mode.as_str(),
+            caption_color.as_deref(),
+            text_color.as_deref(),
+        )?;
+        save_cached_window_theme(
+            &app,
+            mode.as_str(),
+            caption_color.as_deref(),
+            text_color.as_deref(),
+        );
     }
     Ok(())
 }
 
+#[tauri::command]
+fn reveal_main_window(#[allow(unused_variables)] window: tauri::WebviewWindow) {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if !window.is_visible().unwrap_or(true) {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
 #[cfg(test)]
 mod theme_tests {
-    use super::{parse_hex_rgb, rgb_to_colorref};
+    use super::{format_cached_theme, parse_cached_theme, parse_hex_rgb, rgb_to_colorref, CachedWindowTheme};
 
     #[test]
     fn parses_hex_and_converts_to_win32_colorref() {
@@ -252,6 +357,28 @@ mod theme_tests {
         assert_eq!(parse_hex_rgb("#12345"), None);
         assert_eq!(parse_hex_rgb("nothex"), None);
         assert_eq!(rgb_to_colorref((0xF7, 0xF2, 0xFA)), 0x00FAF2F7);
+    }
+
+    #[test]
+    fn cached_theme_roundtrips() {
+        let serialized = format_cached_theme("dark", Some("#141218"), Some("#E6E0E9"));
+        assert_eq!(
+            parse_cached_theme(&serialized),
+            CachedWindowTheme {
+                mode: "dark".to_string(),
+                caption: Some("#141218".to_string()),
+                text: Some("#E6E0E9".to_string()),
+            }
+        );
+        let minimal = format_cached_theme("system", None, None);
+        assert_eq!(
+            parse_cached_theme(&minimal),
+            CachedWindowTheme {
+                mode: "system".to_string(),
+                caption: None,
+                text: None,
+            }
+        );
     }
 }
 
@@ -476,6 +603,39 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_dialog::init());
 
     builder
+        .setup(|_app| {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                use tauri::Manager;
+                if let Some(win) = _app.get_webview_window("main") {
+                    if let Some(cached) = load_cached_window_theme(_app.handle()) {
+                        let _ = apply_window_theme_inner(
+                            &win,
+                            cached.mode.as_str(),
+                            cached.caption.as_deref(),
+                            cached.text.as_deref(),
+                        );
+                    } else {
+                        let is_dark = matches!(win.theme(), Ok(tauri::Theme::Dark));
+                        let (bg, fg) = if is_dark {
+                            ("#141218", "#E6E0E9")
+                        } else {
+                            ("#F8F1FA", "#1D1B20")
+                        };
+                        let _ = apply_window_theme_inner(&win, "system", Some(bg), Some(fg));
+                    }
+
+                    let fallback_win = win.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(2));
+                        if !fallback_win.is_visible().unwrap_or(true) {
+                            let _ = fallback_win.show();
+                        }
+                    });
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_platform_info,
             list_subdirectories,
@@ -483,6 +643,7 @@ pub fn run() {
             open_external_url,
             open_containing_folder,
             set_window_theme,
+            reveal_main_window,
             get_progress,
             cancel_operation,
             get_thumbnail,

@@ -335,25 +335,37 @@ export function SettingsView({
               <AppMark className="about-app-icon" />
               <div className="setting-copy">
                 <span className="setting-title">Duplicate Image Cleaner</span>
-                <span className="setting-sub is-wrap tabular">
-                  Version {appVersion}
-                  {updateResult?.status === "up_to_date" ? " · Up to date" : ""}
-                  {updateResult?.status === "available"
-                    ? ` · v${updateResult.latestVersion} available`
-                    : ""}
-                </span>
+                <span className="setting-sub is-wrap tabular">Version {appVersion}</span>
               </div>
             </div>
-            {!isWeb && (
-              <button
-                type="button"
-                className="m3-btn m3-btn-tonal"
-                disabled={checkingUpdate}
-                onClick={() => void handleCheckUpdates()}
-              >
-                {checkingUpdate ? "Checking…" : "Check for updates"}
-              </button>
-            )}
+            {!isWeb &&
+              (updateResult?.status === "up_to_date" ? (
+                <span className="m3-tag update-status-pill" role="status">
+                  <CheckIcon className="tag-glyph" />
+                  Up to date
+                </span>
+              ) : updateResult?.status === "available" ? (
+                <button
+                  type="button"
+                  className="m3-btn m3-btn-filled"
+                  onClick={() => setUpdateModalOpen(true)}
+                >
+                  v{updateResult.latestVersion} available
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="m3-btn m3-btn-tonal"
+                  disabled={checkingUpdate}
+                  onClick={() => void handleCheckUpdates()}
+                >
+                  {checkingUpdate
+                    ? "Checking…"
+                    : updateResult?.status === "error"
+                      ? "Try again"
+                      : "Check for updates"}
+                </button>
+              ))}
           </div>
 
           {!isWeb && updateResult?.status === "error" && (

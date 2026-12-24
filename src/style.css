@@ -2407,6 +2407,16 @@ body.is-reordering * {
   flex-shrink: 0;
 }
 
+.update-status-pill {
+  height: 36px;
+  padding: 0 14px;
+  gap: 6px;
+  font-size: 13px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
 .compare-help-list {
   display: flex;
   flex-direction: column;

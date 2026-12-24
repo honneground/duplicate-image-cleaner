@@ -91,6 +91,7 @@ export function App() {
   const webCaps = useMemo(() => (isWeb ? getWebCapabilities() : null), [isWeb]);
   const webReadOnly = Boolean(isWeb && webCaps?.readOnly);
   const webCancelledRef = useRef(false);
+  const revealedRef = useRef(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
 
@@ -215,11 +216,22 @@ export function App() {
       const applied = applyMaterialTheme(settings.seedColor, settings.themeMode);
       setIsDark(applied.isDark);
       if ("__TAURI_INTERNALS__" in window && !platform.is_mobile) {
+        const shouldReveal = !revealedRef.current;
+        if (shouldReveal) revealedRef.current = true;
         invoke("set_window_theme", {
           mode: settings.themeMode,
           captionColor: applied.frameBgHex,
           textColor: applied.textHex,
-        }).catch(() => {});
+        })
+          .catch(() => {})
+          .finally(() => {
+            if (!shouldReveal) return;
+            window.requestAnimationFrame(() => {
+              window.requestAnimationFrame(() => {
+                invoke("reveal_main_window").catch(() => {});
+              });
+            });
+          });
       }
     };
     syncNativeTheme();
