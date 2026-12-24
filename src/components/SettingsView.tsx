@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckIcon, FolderOpenIcon, TuneIcon } from "./Icons.tsx";
+import { AppMark, CheckIcon, ExternalLinkIcon, FolderOpenIcon, TuneIcon } from "./Icons.tsx";
 import { KeepRuleModal } from "./KeepRuleModal.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
 import { Switch } from "./Switch.tsx";
@@ -8,7 +8,11 @@ import { DEFAULT_SETTINGS, FORMAT_GROUPS, type AppSettings, type CleanupMode } f
 import { getSwatchDisplayColor, SEED_PRESETS, type ThemeMode } from "../theme.ts";
 import { formatPath } from "../types.ts";
 
+const REPO_URL = "https://github.com/honneground/duplicate-image-cleaner";
+const RELEASES_URL = `${REPO_URL}/releases`;
+
 type SettingsViewProps = {
+  appVersion: string;
   settings: AppSettings;
   isDark: boolean;
   isAndroidScoped: boolean;
@@ -17,9 +21,11 @@ type SettingsViewProps = {
   supportsPruneEmpty: boolean;
   onChange: (next: AppSettings) => void;
   onPickDestination: () => void;
+  onOpenUrl: (url: string) => void;
 };
 
 export function SettingsView({
+  appVersion,
   settings,
   isDark,
   isAndroidScoped,
@@ -28,6 +34,7 @@ export function SettingsView({
   supportsPruneEmpty,
   onChange,
   onPickDestination,
+  onOpenUrl,
 }: SettingsViewProps) {
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
 
@@ -235,6 +242,43 @@ export function SettingsView({
               />
             </div>
           )}
+        </section>
+
+        <section className="settings-group">
+          <h2 className="settings-heading">About</h2>
+
+          <div className="setting-row is-wrap">
+            <div className="about-brand">
+              <AppMark className="about-app-icon" />
+              <div className="setting-copy">
+                <span className="setting-title">Duplicate Image Cleaner</span>
+                <span className="setting-sub tabular">Version {appVersion}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="m3-btn m3-btn-tonal"
+              onClick={() => onOpenUrl(RELEASES_URL)}
+            >
+              <ExternalLinkIcon className="btn-glyph" />
+              Check for updates
+            </button>
+          </div>
+
+          <div className="setting-row is-wrap">
+            <div className="setting-copy">
+              <span className="setting-title">GitHub</span>
+              <span className="setting-sub">honneground/duplicate-image-cleaner</span>
+            </div>
+            <button
+              type="button"
+              className="m3-btn m3-btn-text"
+              onClick={() => onOpenUrl(REPO_URL)}
+            >
+              <ExternalLinkIcon className="btn-glyph" />
+              Open
+            </button>
+          </div>
         </section>
       </div>
 

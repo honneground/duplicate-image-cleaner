@@ -11,7 +11,7 @@ Prebuilt binaries are available on the [Releases](https://github.com/honneground
 - **Linux** (`x64` / `arm64` binary)
 - **Android** (`arm64` / `x64` APK, `minSdkVersion 24` — uses standard Photos permission without All files access: Android 11+ supports native Trash, Delete, and Folder moves under `Pictures/` or `DCIM/` via MediaStore, with optional SAF mode in Settings for any folder; Android 10 and below support direct Delete and Folder moves)
 
-> **macOS first launch**: Because releases are ad-hoc signed without paid Apple notarization, if macOS reports that the app is damaged after dragging it to **Applications**, clear the quarantine attribute once in Terminal:
+> **macOS first launch**: Because releases are ad-hoc signed without paid Apple notarization, if macOS reports that the app is damaged or shows **"Apple could not verify ... is free of malware"** after dragging it to **Applications**, either click **Open Anyway** in **System Settings → Privacy & Security**, or clear the quarantine attribute once in Terminal:
 > ```sh
 > xattr -cr "/Applications/Duplicate Image Cleaner.app"
 > ```
@@ -22,7 +22,7 @@ Prebuilt binaries are available on the [Releases](https://github.com/honneground
 - **Two scan modes**:
   - **Duplicates** searches within and across folders (optionally including subfolders).
   - **Compare** locks protected reference libraries so only matching target files can be removed.
-- **Retention & review controls**: Natural filename order (`24.jpg` over `42.jpg`, `2.png` over `10.png`), reverse order, oldest/newest modified time, folder priority, or manual selection. Supports **Keep only this**, **Undo**, search filtering, first-frame preview with true aspect ratio, and **Open folder** on desktop.
+- **Retention & review controls**: Multi-level keep rules with tie-breaking across natural filename order (`24.jpg` over `42.jpg`, `2.png` over `10.png`), reverse order, path depth (shortest/longest folder hierarchy), oldest/newest modified time, folder priority, or manual selection. Supports **Undo**, search filtering, group thumbnails, first-frame preview with true aspect ratio, and **Open folder**.
 - **Explicit cleanup actions**: Choose **Trash** (desktop, never falls back to permanent delete), **Delete** (permanent removal), or **Folder** (move to a separate quarantine folder with collision numbering), plus optional empty-subfolder pruning. Every match is rechecked before removal.
 - **Material 3 Expressive UI**: Dynamic HCT tonal palettes via `@material/material-color-utilities` (2025 spec), Light / System / Dark theme switching (syncing native window title bar on desktop), responsive navigation rail / mobile bottom bar, and smooth expressive motion.
 

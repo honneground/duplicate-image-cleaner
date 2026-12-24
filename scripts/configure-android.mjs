@@ -920,6 +920,21 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun openExternalUrl(url: String): Boolean {
+    if (!url.startsWith("https://github.com/honneground/duplicate-image-cleaner")) {
+      return false
+    }
+    return try {
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      startActivity(intent)
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
   private fun openFolderInFileManager(rawPath: String): Boolean {
     return try {
       val file = File(rawPath)
@@ -1030,6 +1045,9 @@ class MainActivity : TauriActivity() {
 
     @JavascriptInterface
     fun apiLevel(): Int = Build.VERSION.SDK_INT
+
+    @JavascriptInterface
+    fun openUrl(url: String): Boolean = openExternalUrl(url)
 
     @JavascriptInterface
     fun openFolder(path: String): Boolean = openFolderInFileManager(path)

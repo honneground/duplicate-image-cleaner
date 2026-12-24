@@ -27,6 +27,7 @@ import {
   isAndroidScopedStorage,
   notifyAndroidMediaScan,
   openAndroidFolder,
+  openAndroidUrl,
   pickAndroidSafFolder,
   requestAndroidPhotoAccess,
   runAndroidMediaCleanup,
@@ -525,6 +526,24 @@ export function App() {
     }
   }
 
+  async function handleOpenUrl(url: string) {
+    if (platform.is_mobile) {
+      if (!openAndroidUrl(url)) {
+        showNotice("Could not open browser");
+      }
+      return;
+    }
+    if ("__TAURI_INTERNALS__" in window) {
+      try {
+        await invoke("open_external_url", { url });
+      } catch (err) {
+        showNotice(String(err));
+      }
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
   async function handleOpenFolder(path: string) {
     if (platform.is_mobile) {
       if (!openAndroidFolder(path)) {
@@ -646,6 +665,7 @@ export function App() {
 
           {nav === "settings" && (
             <SettingsView
+              appVersion={platform.version}
               settings={settings}
               isDark={isDark}
               isAndroidScoped={isAndroidScoped}
@@ -653,6 +673,7 @@ export function App() {
               supportsFolderMove={effectiveSupportsFolderMove}
               supportsPruneEmpty={effectiveSupportsPruneEmpty}
               onChange={setSettings}
+              onOpenUrl={handleOpenUrl}
               onPickDestination={() => {
                 void pickQuarantineFolder((picked) =>
                   setSettings((prev) => ({

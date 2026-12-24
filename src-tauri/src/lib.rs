@@ -25,6 +25,7 @@ struct ProgressSnapshot {
 
 #[derive(Serialize)]
 struct PlatformInfo {
+    version: &'static str,
     os: &'static str,
     is_mobile: bool,
     supports_trash: bool,
@@ -83,6 +84,7 @@ fn get_platform_info() -> PlatformInfo {
     let suggested_folders = Vec::new();
 
     PlatformInfo {
+        version: env!("CARGO_PKG_VERSION"),
         os,
         is_mobile,
         supports_trash: cfg!(not(target_os = "ios")),
@@ -170,6 +172,22 @@ fn get_progress() -> ProgressSnapshot {
 #[tauri::command]
 fn cancel_operation() {
     CANCEL.store(true, SeqCst);
+}
+
+#[tauri::command]
+fn open_external_url(#[allow(unused_variables)] url: String) -> Result<(), String> {
+    const ALLOWED_PREFIX: &str = "https://github.com/honneground/duplicate-image-cleaner";
+    if !url.starts_with(ALLOWED_PREFIX) {
+        return Err("Unsupported URL".to_string());
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        open::that(&url).map_err(|e| format!("Could not open URL: {e}"))
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        Err("Opening external URLs is handled by the mobile bridge".to_string())
+    }
 }
 
 #[tauri::command]
@@ -360,6 +378,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_platform_info,
             list_subdirectories,
+            open_external_url,
             open_containing_folder,
             set_window_theme,
             get_progress,

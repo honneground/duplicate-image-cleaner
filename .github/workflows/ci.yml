@@ -241,16 +241,17 @@ jobs:
       - name: Prepare release assets
         run: |
           set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
           mkdir -p release-assets
-          cp release-artifacts/duplicate-image-cleaner-windows-x64/duplicate-image-cleaner.exe release-assets/duplicate-image-cleaner-windows-x64.exe
-          cp release-artifacts/duplicate-image-cleaner-windows-arm64/duplicate-image-cleaner.exe release-assets/duplicate-image-cleaner-windows-arm64.exe
-          cp release-artifacts/duplicate-image-cleaner-macos/duplicate-image-cleaner-macos.dmg release-assets/duplicate-image-cleaner-macos.dmg
-          cp release-artifacts/duplicate-image-cleaner-linux-x64/duplicate-image-cleaner release-assets/duplicate-image-cleaner-linux-x64
-          chmod +x release-assets/duplicate-image-cleaner-linux-x64
-          cp release-artifacts/duplicate-image-cleaner-linux-arm64/duplicate-image-cleaner release-assets/duplicate-image-cleaner-linux-arm64
-          chmod +x release-assets/duplicate-image-cleaner-linux-arm64
-          cp release-artifacts/duplicate-image-cleaner-android-arm64/duplicate-image-cleaner-android-arm64.apk release-assets/duplicate-image-cleaner-android-arm64.apk
-          cp release-artifacts/duplicate-image-cleaner-android-x64/duplicate-image-cleaner-android-x64.apk release-assets/duplicate-image-cleaner-android-x64.apk
+          cp release-artifacts/duplicate-image-cleaner-windows-x64/duplicate-image-cleaner.exe "release-assets/duplicate-image-cleaner-${TAG}-windows-x64.exe"
+          cp release-artifacts/duplicate-image-cleaner-windows-arm64/duplicate-image-cleaner.exe "release-assets/duplicate-image-cleaner-${TAG}-windows-arm64.exe"
+          cp release-artifacts/duplicate-image-cleaner-macos/duplicate-image-cleaner-macos.dmg "release-assets/duplicate-image-cleaner-${TAG}-macos-arm64.dmg"
+          cp release-artifacts/duplicate-image-cleaner-linux-x64/duplicate-image-cleaner "release-assets/duplicate-image-cleaner-${TAG}-linux-x64"
+          chmod +x "release-assets/duplicate-image-cleaner-${TAG}-linux-x64"
+          cp release-artifacts/duplicate-image-cleaner-linux-arm64/duplicate-image-cleaner "release-assets/duplicate-image-cleaner-${TAG}-linux-arm64"
+          chmod +x "release-assets/duplicate-image-cleaner-${TAG}-linux-arm64"
+          cp release-artifacts/duplicate-image-cleaner-android-arm64/duplicate-image-cleaner-android-arm64.apk "release-assets/duplicate-image-cleaner-${TAG}-android-arm64.apk"
+          cp release-artifacts/duplicate-image-cleaner-android-x64/duplicate-image-cleaner-android-x64.apk "release-assets/duplicate-image-cleaner-${TAG}-android-x64.apk"
           ls -lh release-assets
       - name: Publish GitHub Release
         env:

@@ -18,6 +18,7 @@ export type ProgressSnapshot = {
 };
 
 export type PlatformInfo = {
+  version: string;
   os: string;
   is_mobile: boolean;
   supports_trash: boolean;
@@ -29,6 +30,7 @@ export type PlatformInfo = {
 };
 
 export const DEFAULT_PLATFORM_INFO: PlatformInfo = {
+  version: "0.3.4",
   os: "windows",
   is_mobile: false,
   supports_trash: true,
