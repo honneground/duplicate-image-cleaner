@@ -143,8 +143,77 @@ fn list_subdirectories(path: String) -> Result<DirectoryListing, String> {
     })
 }
 
+fn parse_hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
+    let stripped = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
+    if stripped.len() != 6 || !stripped.is_ascii() {
+        return None;
+    }
+    let r = u8::from_str_radix(&stripped[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&stripped[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&stripped[4..6], 16).ok()?;
+    Some((r, g, b))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn rgb_to_colorref(rgb: (u8, u8, u8)) -> u32 {
+    ((rgb.2 as u32) << 16) | ((rgb.1 as u32) << 8) | (rgb.0 as u32)
+}
+
+#[cfg(target_os = "windows")]
+fn apply_windows_titlebar_colors(
+    window: &tauri::Window,
+    caption_rgb: Option<(u8, u8, u8)>,
+    text_rgb: Option<(u8, u8, u8)>,
+) {
+    use std::ffi::c_void;
+
+    const DWMWA_CAPTION_COLOR: u32 = 35;
+    const DWMWA_TEXT_COLOR: u32 = 36;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut c_void,
+            dw_attribute: u32,
+            pv_attribute: *const c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    if let Ok(hwnd) = window.hwnd() {
+        let raw_hwnd = hwnd.0 as *mut c_void;
+        if let Some(rgb) = caption_rgb {
+            let colorref = rgb_to_colorref(rgb);
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    raw_hwnd,
+                    DWMWA_CAPTION_COLOR,
+                    &colorref as *const u32 as *const c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+        }
+        if let Some(rgb) = text_rgb {
+            let colorref = rgb_to_colorref(rgb);
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    raw_hwnd,
+                    DWMWA_TEXT_COLOR,
+                    &colorref as *const u32 as *const c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+        }
+    }
+}
+
 #[tauri::command]
-fn set_window_theme(#[allow(unused_variables)] window: tauri::Window, #[allow(unused_variables)] mode: String) -> Result<(), String> {
+fn set_window_theme(
+    #[allow(unused_variables)] window: tauri::Window,
+    #[allow(unused_variables)] mode: String,
+    #[allow(unused_variables)] caption_color: Option<String>,
+    #[allow(unused_variables)] text_color: Option<String>,
+) -> Result<(), String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let theme = match mode.as_str() {
@@ -155,8 +224,30 @@ fn set_window_theme(#[allow(unused_variables)] window: tauri::Window, #[allow(un
         window
             .set_theme(theme)
             .map_err(|e| format!("Could not update window theme: {e}"))?;
+
+        let caption_rgb = caption_color.as_deref().and_then(parse_hex_rgb);
+        let text_rgb = text_color.as_deref().and_then(parse_hex_rgb);
+        if let Some((r, g, b)) = caption_rgb {
+            let _ = window.set_background_color(Some(tauri::window::Color(r, g, b, 255)));
+        }
+        #[cfg(target_os = "windows")]
+        apply_windows_titlebar_colors(&window, caption_rgb, text_rgb);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::{parse_hex_rgb, rgb_to_colorref};
+
+    #[test]
+    fn parses_hex_and_converts_to_win32_colorref() {
+        assert_eq!(parse_hex_rgb("#F7F2FA"), Some((0xF7, 0xF2, 0xFA)));
+        assert_eq!(parse_hex_rgb("141218"), Some((0x14, 0x12, 0x18)));
+        assert_eq!(parse_hex_rgb("#12345"), None);
+        assert_eq!(parse_hex_rgb("nothex"), None);
+        assert_eq!(rgb_to_colorref((0xF7, 0xF2, 0xFA)), 0x00FAF2F7);
+    }
 }
 
 #[tauri::command]

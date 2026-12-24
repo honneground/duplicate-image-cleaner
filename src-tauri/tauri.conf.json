@@ -1,6 +1,6 @@
 {
   "productName": "Duplicate Image Cleaner",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "identifier": "local.duplicate-image-cleaner.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://api.github.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {

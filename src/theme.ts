@@ -9,6 +9,12 @@ import { setAndroidSystemBarsTheme } from "./androidBridge.ts";
 
 export type ThemeMode = "system" | "light" | "dark";
 
+export type AppliedTheme = {
+  isDark: boolean;
+  frameBgHex: string;
+  textHex: string;
+};
+
 export type SeedPreset = {
   id: string;
   label: string;
@@ -42,7 +48,7 @@ export function getSwatchDisplayColor(seedHex: string, isDark: boolean): { fill:
 }
 
 /** Generate and apply official Material 3 Expressive (2025 spec) HCT color tokens. */
-export function applyMaterialTheme(seedHex: string, mode: ThemeMode): boolean {
+export function applyMaterialTheme(seedHex: string, mode: ThemeMode): AppliedTheme {
   const isDark = resolveIsDark(mode);
   const scheme = new SchemeTonalSpot(
     Hct.fromInt(argbFromHex(seedHex)),
@@ -97,8 +103,10 @@ export function applyMaterialTheme(seedHex: string, mode: ThemeMode): boolean {
   set("inverse-primary", colors.inversePrimary().getArgb(scheme));
 
   const surfaceHex = hexFromArgb(colors.surface().getArgb(scheme));
+  const frameBgHex = hexFromArgb(colors.surfaceContainerLow().getArgb(scheme));
+  const textHex = hexFromArgb(colors.onSurface().getArgb(scheme));
   root.dataset.theme = isDark ? "dark" : "light";
   root.style.colorScheme = isDark ? "dark" : "light";
   setAndroidSystemBarsTheme(surfaceHex, isDark);
-  return isDark;
+  return { isDark, frameBgHex, textHex };
 }

@@ -150,17 +150,24 @@ export function App() {
 
   // Apply official Material 3 Expressive 2025 HCT palette, sync native title bar, and track system scheme.
   useEffect(() => {
-    setIsDark(applyMaterialTheme(settings.seedColor, settings.themeMode));
+    const syncNativeTheme = () => {
+      const applied = applyMaterialTheme(settings.seedColor, settings.themeMode);
+      setIsDark(applied.isDark);
+      if ("__TAURI_INTERNALS__" in window && !platform.is_mobile) {
+        invoke("set_window_theme", {
+          mode: settings.themeMode,
+          captionColor: applied.frameBgHex,
+          textColor: applied.textHex,
+        }).catch(() => {});
+      }
+    };
+    syncNativeTheme();
     saveSettings(settings);
-    if ("__TAURI_INTERNALS__" in window && !platform.is_mobile) {
-      invoke("set_window_theme", { mode: settings.themeMode }).catch(() => {});
-    }
     if (settings.themeMode !== "system") return;
 
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const listener = () => setIsDark(applyMaterialTheme(settings.seedColor, "system"));
-    mq.addEventListener("change", listener);
-    return () => mq.removeEventListener("change", listener);
+    mq.addEventListener("change", syncNativeTheme);
+    return () => mq.removeEventListener("change", syncNativeTheme);
   }, [settings, platform.is_mobile]);
 
   const showNotice = useCallback((message: string) => {

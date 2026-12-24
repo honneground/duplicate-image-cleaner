@@ -1,15 +1,14 @@
 import { useState } from "react";
 import { AppMark, CheckIcon, ExternalLinkIcon, FolderOpenIcon, TuneIcon } from "./Icons.tsx";
 import { KeepRuleModal } from "./KeepRuleModal.tsx";
+import { Modal } from "./Modal.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
 import { Switch } from "./Switch.tsx";
 import { formatKeepRuleSummary } from "../rules.ts";
 import { DEFAULT_SETTINGS, FORMAT_GROUPS, type AppSettings, type CleanupMode } from "../settings.ts";
 import { getSwatchDisplayColor, SEED_PRESETS, type ThemeMode } from "../theme.ts";
 import { formatPath } from "../types.ts";
-
-const REPO_URL = "https://github.com/honneground/duplicate-image-cleaner";
-const RELEASES_URL = `${REPO_URL}/releases`;
+import { checkForUpdates, RELEASES_URL, REPO_URL, type UpdateCheckResult } from "../updates.ts";
 
 type SettingsViewProps = {
   appVersion: string;
@@ -37,6 +36,21 @@ export function SettingsView({
   onOpenUrl,
 }: SettingsViewProps) {
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+
+  async function handleCheckUpdates() {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateResult(null);
+    const result = await checkForUpdates(appVersion);
+    setUpdateResult(result);
+    setCheckingUpdate(false);
+    if (result.status === "available") {
+      setUpdateModalOpen(true);
+    }
+  }
 
   function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     onChange({ ...settings, [key]: value });
@@ -252,18 +266,38 @@ export function SettingsView({
               <AppMark className="about-app-icon" />
               <div className="setting-copy">
                 <span className="setting-title">Duplicate Image Cleaner</span>
-                <span className="setting-sub tabular">Version {appVersion}</span>
+                <span className="setting-sub is-wrap tabular">
+                  Version {appVersion}
+                  {updateResult?.status === "up_to_date" ? " · Up to date" : ""}
+                  {updateResult?.status === "available"
+                    ? ` · v${updateResult.latestVersion} available`
+                    : ""}
+                </span>
               </div>
             </div>
             <button
               type="button"
               className="m3-btn m3-btn-tonal"
-              onClick={() => onOpenUrl(RELEASES_URL)}
+              disabled={checkingUpdate}
+              onClick={() => void handleCheckUpdates()}
             >
-              <ExternalLinkIcon className="btn-glyph" />
-              Check for updates
+              {checkingUpdate ? "Checking…" : "Check for updates"}
             </button>
           </div>
+
+          {updateResult?.status === "error" && (
+            <div className="setting-row setting-subrow is-wrap update-error-row">
+              <p className="danger-note update-error-note">{updateResult.message}</p>
+              <button
+                type="button"
+                className="m3-btn m3-btn-outlined"
+                onClick={() => onOpenUrl(RELEASES_URL)}
+              >
+                <ExternalLinkIcon className="btn-glyph" />
+                Open Releases
+              </button>
+            </div>
+          )}
 
           <div className="setting-row is-wrap">
             <div className="setting-copy">
@@ -281,6 +315,43 @@ export function SettingsView({
           </div>
         </section>
       </div>
+
+      {updateModalOpen && updateResult?.status === "available" && (
+        <Modal ariaLabel="Update available" onClose={() => setUpdateModalOpen(false)}>
+          <h2 className="dialog-title">Update available</h2>
+          <p className="dialog-sub tabular">
+            v{updateResult.currentVersion} → v{updateResult.latestVersion}
+            {updateResult.publishedAt
+              ? ` · ${new Date(updateResult.publishedAt).toLocaleDateString("en-US", {
+                  year: "numeric",
+                  month: "short",
+                  day: "numeric",
+                })}`
+              : ""}
+          </p>
+          {updateResult.notes && <pre className="update-notes">{updateResult.notes}</pre>}
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="m3-btn m3-btn-text"
+              onClick={() => setUpdateModalOpen(false)}
+            >
+              Later
+            </button>
+            <button
+              type="button"
+              className="m3-btn m3-btn-filled"
+              onClick={() => {
+                setUpdateModalOpen(false);
+                onOpenUrl(updateResult.url);
+              }}
+            >
+              <ExternalLinkIcon className="btn-glyph" />
+              Open release
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {ruleModalOpen && (
         <KeepRuleModal

@@ -1,12 +1,12 @@
 {
   "name": "duplicate-image-cleaner",
   "private": true,
-  "version": "0.3.4",
+  "version": "0.3.5",
   "type": "module",
   "scripts": {
     "dev": "vite --port 1420 --strictPort",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test rules.test.mjs",
+    "test": "node --test rules.test.mjs updates.test.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
