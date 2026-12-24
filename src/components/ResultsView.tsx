@@ -1,15 +1,93 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import {
   CheckIcon,
   CloseIcon,
   FolderOpenIcon,
   SearchIcon,
   TrashIcon,
+  TuneIcon,
   UndoIcon,
 } from "./Icons.tsx";
+import { KeepRuleModal } from "./KeepRuleModal.tsx";
+import { M3Select } from "./M3Select.tsx";
 import { Modal } from "./Modal.tsx";
-import { rules, toggle, type Photo } from "../rules.ts";
+import { formatKeepRuleSummary, toggle, type KeepRuleConfig, type Photo } from "../rules.ts";
 import { formatBytes, formatDate, formatPath, formatWrappablePath, splitPathDisplay } from "../types.ts";
+
+const thumbCache = new Map<number, string>();
+
+function GroupThumb({
+  photoId,
+  alt,
+  onClick,
+}: {
+  photoId: number;
+  alt: string;
+  onClick: () => void;
+}) {
+  const [src, setSrc] = useState<string>(() => thumbCache.get(photoId) ?? "");
+  const [visible, setVisible] = useState(() => thumbCache.has(photoId));
+  const ref = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (visible) return;
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "120px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const cached = thumbCache.get(photoId);
+    if (cached) {
+      setSrc(cached);
+      return;
+    }
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    let alive = true;
+    invoke<string>("get_thumbnail", { id: photoId })
+      .then((url) => {
+        if (url) thumbCache.set(photoId, url);
+        if (alive && url) setSrc(url);
+      })
+      .catch(() => {
+        if (alive) setSrc("error");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [visible, photoId]);
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className="group-thumb"
+      aria-label={`Preview ${alt}`}
+      onClick={onClick}
+    >
+      {src && src !== "error" ? (
+        <img src={src} alt={alt} />
+      ) : (
+        <span className="group-thumb-fallback" aria-hidden="true" />
+      )}
+    </button>
+  );
+}
 
 type ResultsViewProps = {
   groups: Photo[][];
@@ -17,16 +95,16 @@ type ResultsViewProps = {
   supportsOpenFolder: boolean;
   search: string;
   sort: number;
-  rule: number;
+  rule: KeepRuleConfig;
   checked: Set<number>;
   historyLength: number;
   activePhoto: Photo | undefined;
   preview: string;
   onSearchChange: (value: string) => void;
   onSortChange: (value: number) => void;
-  onRuleChange: (value: number) => void;
+  onRuleChange: (value: KeepRuleConfig) => void;
   onUndo: () => void;
-  onSelectionChange: (ids: Set<number>, nextRule?: number) => void;
+  onSelectionChange: (ids: Set<number>, nextRule?: KeepRuleConfig) => void;
   onSelectPhoto: (photo: Photo) => void;
   onOpenFolder: (path: string) => void;
   onReviewChanges: () => void;
@@ -56,6 +134,7 @@ export function ResultsView({
     typeof window !== "undefined" ? window.matchMedia("(max-width: 760px)").matches : false
   );
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [ruleModalOpen, setRuleModalOpen] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -176,30 +255,28 @@ export function ResultsView({
             <UndoIcon className="icon-18" />
           </button>
 
-          <select
-            className="m3-select"
-            aria-label="Sort groups"
+          <M3Select
+            ariaLabel="Sort groups"
             value={sort}
-            onChange={(e) => onSortChange(Number(e.target.value))}
-          >
-            <option value={0}>Most copies</option>
-            <option value={1}>Largest file</option>
-            <option value={2}>Reclaimable</option>
-          </select>
+            onChange={onSortChange}
+            options={[
+              { value: 0, label: "Most copies" },
+              { value: 1, label: "Largest file" },
+              { value: 2, label: "Reclaimable" },
+            ]}
+          />
 
           {!compare && (
-            <select
-              className="m3-select"
-              aria-label="Retention rule"
-              value={rule}
-              onChange={(e) => onRuleChange(Number(e.target.value))}
+            <button
+              type="button"
+              className="m3-select-trigger keep-rule-trigger"
+              aria-label="Keep rules"
+              title="Edit keep rules"
+              onClick={() => setRuleModalOpen(true)}
             >
-              {rules.map((label, idx) => (
-                <option key={label} value={idx}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              <TuneIcon className="btn-glyph" />
+              <span className="m3-select-label">{formatKeepRuleSummary(rule)}</span>
+            </button>
           )}
         </div>
       </header>
@@ -230,9 +307,24 @@ export function ResultsView({
           {filtered.map((group, idx) => (
             <article className="group-card" key={group[0].id}>
               <header className="group-head">
-                <span>
-                  Group {idx + 1} · {group.length} copies
-                </span>
+                <div className="group-head-left">
+                  <GroupThumb
+                    photoId={group[0].id}
+                    alt={group[0].name}
+                    onClick={() => {
+                      onSelectPhoto(group[0]);
+                      if (isCompact) setSheetOpen(true);
+                    }}
+                  />
+                  <div className="group-title-stack">
+                    <span className="group-title">
+                      Group {idx + 1} · {group.length} copies
+                    </span>
+                    <span className="group-sub tabular">
+                      {group[0].width} × {group[0].height}
+                    </span>
+                  </div>
+                </div>
                 <span className="tabular">{formatBytes(groupBytes(group))}</span>
               </header>
 
@@ -332,6 +424,17 @@ export function ResultsView({
             </button>
           </div>
         </Modal>
+      )}
+
+      {ruleModalOpen && (
+        <KeepRuleModal
+          value={rule}
+          onClose={() => setRuleModalOpen(false)}
+          onApply={(next) => {
+            setRuleModalOpen(false);
+            onRuleChange(next);
+          }}
+        />
       )}
 
       {checked.size > 0 && (

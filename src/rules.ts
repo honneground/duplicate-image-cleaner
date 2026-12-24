@@ -12,6 +12,35 @@ export type Photo = {
   frames?: number;
 };
 
+export type KeepCriterion =
+  | "name_asc"
+  | "name_desc"
+  | "oldest"
+  | "newest"
+  | "folder_priority"
+  | "path_shallow"
+  | "path_deep";
+
+export type KeepRuleConfig = {
+  manual: boolean;
+  criteria: KeepCriterion[];
+};
+
+export const KEEP_CRITERIA: { id: KeepCriterion; label: string; shortLabel: string }[] = [
+  { id: "name_asc", label: "First by Name", shortLabel: "First by Name" },
+  { id: "name_desc", label: "Last by Name", shortLabel: "Last by Name" },
+  { id: "oldest", label: "Oldest Modified", shortLabel: "Oldest" },
+  { id: "newest", label: "Newest Modified", shortLabel: "Newest" },
+  { id: "folder_priority", label: "Folder Priority", shortLabel: "Folder Priority" },
+  { id: "path_shallow", label: "Shortest Path (Fewest Folders)", shortLabel: "Shortest Path" },
+  { id: "path_deep", label: "Longest Path (Most Folders)", shortLabel: "Longest Path" },
+];
+
+export const DEFAULT_KEEP_RULE: KeepRuleConfig = {
+  manual: false,
+  criteria: ["name_asc"],
+};
+
 export const rules = [
   "Keep First by Name",
   "Keep Last by Name",
@@ -20,6 +49,72 @@ export const rules = [
   "Keep by Folder Priority",
   "Manual Selection",
 ];
+
+const VALID_CRITERIA = new Set<string>(KEEP_CRITERIA.map((c) => c.id));
+
+export function isValidKeepCriterion(value: unknown): value is KeepCriterion {
+  return typeof value === "string" && VALID_CRITERIA.has(value);
+}
+
+export function normalizeKeepRule(input: unknown): KeepRuleConfig {
+  if (typeof input === "number") return ruleFromLegacyIndex(input);
+  if (input && typeof input === "object") {
+    const obj = input as Partial<KeepRuleConfig>;
+    if (obj.manual === true) {
+      const kept = Array.isArray(obj.criteria)
+        ? obj.criteria.filter(isValidKeepCriterion).slice(0, 4)
+        : [];
+      return { manual: true, criteria: kept.length > 0 ? kept : ["name_asc"] };
+    }
+    if (Array.isArray(obj.criteria)) {
+      const deduped: KeepCriterion[] = [];
+      for (const c of obj.criteria) {
+        if (isValidKeepCriterion(c) && !deduped.includes(c)) {
+          deduped.push(c);
+          if (deduped.length >= 4) break;
+        }
+      }
+      if (deduped.length > 0) {
+        return { manual: false, criteria: deduped };
+      }
+    }
+  }
+  return { manual: false, criteria: [...DEFAULT_KEEP_RULE.criteria] };
+}
+
+export function ruleFromLegacyIndex(index: number): KeepRuleConfig {
+  switch (index) {
+    case 1:
+      return { manual: false, criteria: ["name_desc"] };
+    case 2:
+      return { manual: false, criteria: ["oldest"] };
+    case 3:
+      return { manual: false, criteria: ["newest"] };
+    case 4:
+      return { manual: false, criteria: ["folder_priority"] };
+    case 5:
+      return { manual: true, criteria: ["name_asc"] };
+    default:
+      return { manual: false, criteria: ["name_asc"] };
+  }
+}
+
+export function formatKeepRuleSummary(config: KeepRuleConfig): string {
+  if (config.manual) return "Manual";
+  const labels = config.criteria.map(
+    (id) => KEEP_CRITERIA.find((c) => c.id === id)?.shortLabel ?? id
+  );
+  if (labels.length === 0) return "First by Name";
+  return labels.join(" → ");
+}
+
+/** Count path segments (directory hierarchy depth + filename) rather than character length. */
+export function pathDepth(rawPath: string): number {
+  let clean = rawPath;
+  if (clean.startsWith("\\\\?\\UNC\\")) clean = clean.slice(8);
+  else if (clean.startsWith("\\\\?\\")) clean = clean.slice(4);
+  return clean.split(/[\\/]+/).filter(Boolean).length;
+}
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 const stem = (name: string) => name.replace(/\.[^.]+$/, "");
@@ -32,15 +127,39 @@ export function byName(a: Photo, b: Photo): number {
   );
 }
 
-export function pick(groups: Photo[][], rule: number): Set<number> {
+export function compareCriterion(a: Photo, b: Photo, criterion: KeepCriterion): number {
+  switch (criterion) {
+    case "name_asc":
+      return collator.compare(stem(a.name), stem(b.name)) || collator.compare(a.name, b.name);
+    case "name_desc":
+      return -(collator.compare(stem(a.name), stem(b.name)) || collator.compare(a.name, b.name));
+    case "oldest":
+      return a.modified - b.modified;
+    case "newest":
+      return b.modified - a.modified;
+    case "folder_priority":
+      return a.rank - b.rank;
+    case "path_shallow":
+      return pathDepth(a.path) - pathDepth(b.path);
+    case "path_deep":
+      return pathDepth(b.path) - pathDepth(a.path);
+  }
+}
+
+export function pick(groups: Photo[][], rule: number | KeepRuleConfig): Set<number> {
+  const config = typeof rule === "number" ? ruleFromLegacyIndex(rule) : rule;
   const selected = new Set<number>();
+  if (config.manual) return selected;
+
+  const criteria: KeepCriterion[] =
+    config.criteria.length > 0 ? config.criteria : ["name_asc"];
+
   for (const group of groups) {
-    if (rule === 5) continue;
     const sorted = [...group].sort((a, b) => {
-      if (rule === 1) return byName(b, a);
-      if (rule === 2) return a.modified - b.modified || byName(a, b);
-      if (rule === 3) return b.modified - a.modified || byName(a, b);
-      if (rule === 4) return a.rank - b.rank || byName(a, b);
+      for (const criterion of criteria) {
+        const cmp = compareCriterion(a, b, criterion);
+        if (cmp !== 0) return cmp;
+      }
       return byName(a, b);
     });
     const keeper = group.some((x) => x.protected) ? undefined : sorted[0];

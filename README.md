@@ -7,7 +7,7 @@ Find and safely remove images with identical decoded pixels across folders. Revi
 Prebuilt binaries are available on the [Releases](https://github.com/honneground/duplicate-image-cleaner/releases) page:
 
 - **Windows** (`x64` `.exe`)
-- **macOS** (`.app` archive)
+- **macOS** (`.dmg` installer)
 - **Linux** (`x64` binary)
 - **Android** (`arm64` APK, `minSdkVersion 24` — uses standard Photos permission with native Android Trash and Delete via MediaStore; no All files access required)
 

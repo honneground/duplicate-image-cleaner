@@ -51,12 +51,17 @@ jobs:
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: npm run tauri -- build --bundles app
-      - name: Package .app archive
-        run: ditto -c -k --sequesterRsrc --keepParent "src-tauri/target/release/bundle/macos/Duplicate Image Cleaner.app" "duplicate-image-cleaner-macos.zip"
+      - name: Create macOS .dmg installer
+        run: |
+          mkdir -p dmg-staging
+          cp -R "src-tauri/target/release/bundle/macos/Duplicate Image Cleaner.app" dmg-staging/
+          ln -s /Applications dmg-staging/Applications
+          hdiutil create -volname "Duplicate Image Cleaner" -srcfolder dmg-staging -ov -format UDZO duplicate-image-cleaner-macos.dmg
+          rm -rf dmg-staging
       - uses: actions/upload-artifact@v4
         with:
           name: duplicate-image-cleaner-macos
-          path: duplicate-image-cleaner-macos.zip
+          path: duplicate-image-cleaner-macos.dmg
 
   linux:
     name: Linux (x64)
@@ -193,7 +198,7 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           cp release-artifacts/duplicate-image-cleaner-windows-x64/duplicate-image-cleaner.exe release-assets/duplicate-image-cleaner-windows-x64.exe
-          cp release-artifacts/duplicate-image-cleaner-macos/duplicate-image-cleaner-macos.zip release-assets/duplicate-image-cleaner-macos.zip
+          cp release-artifacts/duplicate-image-cleaner-macos/duplicate-image-cleaner-macos.dmg release-assets/duplicate-image-cleaner-macos.dmg
           cp release-artifacts/duplicate-image-cleaner-linux-x64/duplicate-image-cleaner release-assets/duplicate-image-cleaner-linux-x64
           chmod +x release-assets/duplicate-image-cleaner-linux-x64
           cp release-artifacts/duplicate-image-cleaner-android-arm64/duplicate-image-cleaner-android-arm64.apk release-assets/duplicate-image-cleaner-android-arm64.apk

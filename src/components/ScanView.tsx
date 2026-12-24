@@ -4,10 +4,13 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   CloseIcon,
+  HelpIcon,
   PlayIcon,
   PlusIcon,
   ShieldIcon,
+  SwapIcon,
 } from "./Icons.tsx";
+import { Modal } from "./Modal.tsx";
 import { ScanHeroArt } from "./ScanHeroArt.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
 import { formatWrappablePath, splitPathDisplay, type RootFolder } from "../types.ts";
@@ -22,6 +25,7 @@ type ScanViewProps = {
   onAddPicker: (protect: boolean) => void;
   onAddPaths: (paths: string[]) => void;
   onShift: (index: number, delta: number) => void;
+  onToggleProtected: (path: string) => void;
   onRemove: (path: string) => void;
   onRequestStorageAccess: () => void;
   onStartScan: () => void;
@@ -37,11 +41,13 @@ export function ScanView({
   onAddPicker,
   onAddPaths,
   onShift,
+  onToggleProtected,
   onRemove,
   onRequestStorageAccess,
   onStartScan,
 }: ScanViewProps) {
   const [dragging, setDragging] = useState(false);
+  const [showCompareHelp, setShowCompareHelp] = useState(false);
   const hasProtected = roots.some((r) => r.protected);
   const hasTarget = roots.some((r) => !r.protected);
   const canScan = !busy && hasTarget && (!compare || hasProtected);
@@ -82,23 +88,36 @@ export function ScanView({
     <div className="view">
       <header className="view-header">
         <h1 className="view-title">Scan</h1>
-        <SegmentedControl
-          ariaLabel="Scan mode"
-          value={compare ? "compare" : "duplicates"}
-          onChange={(mode) => onModeChange(mode === "compare")}
-          options={[
-            {
-              label: "Duplicates",
-              value: "duplicates",
-              disabled: hasProtected || busy,
-            },
-            {
-              label: "Compare",
-              value: "compare",
-              disabled: busy,
-            },
-          ]}
-        />
+        <div className="mode-cluster">
+          {compare && (
+            <button
+              type="button"
+              className="m3-icon-btn has-border help-btn"
+              aria-label="About Compare mode"
+              title="About Compare mode"
+              onClick={() => setShowCompareHelp(true)}
+            >
+              <HelpIcon className="icon-18" />
+            </button>
+          )}
+          <SegmentedControl
+            ariaLabel="Scan mode"
+            value={compare ? "compare" : "duplicates"}
+            onChange={(mode) => onModeChange(mode === "compare")}
+            options={[
+              {
+                label: "Duplicates",
+                value: "duplicates",
+                disabled: hasProtected || busy,
+              },
+              {
+                label: "Compare",
+                value: "compare",
+                disabled: busy,
+              },
+            ]}
+          />
+        </div>
       </header>
 
       {isMobile && !storageGranted && (
@@ -186,9 +205,29 @@ export function ScanView({
                 const display = splitPathDisplay(root.path);
                 return (
                   <div className="folder-row" key={root.path}>
-                    <span className={`m3-tag ${root.protected ? "is-locked" : ""}`}>
-                      {root.protected ? "Library" : compare ? "Target" : `${index + 1}`}
-                    </span>
+                    {compare ? (
+                      <button
+                        type="button"
+                        className={`m3-tag is-interactive ${root.protected ? "is-locked" : ""}`}
+                        disabled={busy}
+                        title={
+                          root.protected
+                            ? "Tap to switch to Target"
+                            : "Tap to protect as Library"
+                        }
+                        aria-label={`Switch ${display.name} to ${root.protected ? "Target" : "Library"}`}
+                        onClick={() => onToggleProtected(root.path)}
+                      >
+                        {root.protected ? (
+                          <ShieldIcon className="tag-glyph" />
+                        ) : (
+                          <SwapIcon className="tag-glyph" />
+                        )}
+                        {root.protected ? "Library" : "Target"}
+                      </button>
+                    ) : (
+                      <span className="m3-tag">{index + 1}</span>
+                    )}
                     <div className="folder-info" title={display.full}>
                       <span className="folder-name">{display.name}</span>
                       <span className="folder-path">{formatWrappablePath(display.full)}</span>
@@ -248,6 +287,45 @@ export function ScanView({
             Start scan
           </button>
         </div>
+      )}
+
+      {showCompareHelp && (
+        <Modal ariaLabel="Compare mode" onClose={() => setShowCompareHelp(false)}>
+          <h2 className="dialog-title">Compare mode</h2>
+          <div className="compare-help-list">
+            <div className="compare-help-item">
+              <span className="m3-tag is-locked">
+                <ShieldIcon className="tag-glyph" />
+                Library
+              </span>
+              <p>
+                Protected reference folders. Images inside a Library are never modified or removed.
+              </p>
+            </div>
+            <div className="compare-help-item">
+              <span className="m3-tag">
+                <SwapIcon className="tag-glyph" />
+                Target
+              </span>
+              <p>
+                Folders you want to clean up. Only Target images that match a Library image are shown and can be removed.
+              </p>
+            </div>
+          </div>
+          <p className="muted-sm">
+            Tip: Tap any folder&apos;s Library or Target badge in the list to switch its role.
+          </p>
+          <div className="dialog-actions">
+            <span />
+            <button
+              type="button"
+              className="m3-btn m3-btn-filled"
+              onClick={() => setShowCompareHelp(false)}
+            >
+              Got it
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

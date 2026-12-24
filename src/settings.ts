@@ -1,3 +1,4 @@
+import { DEFAULT_KEEP_RULE, normalizeKeepRule, type KeepRuleConfig } from "./rules.ts";
 import { SEED_PRESETS, type ThemeMode } from "./theme.ts";
 
 export type CleanupMode = "trash" | "permanent" | "folder";
@@ -20,7 +21,7 @@ export const FORMAT_GROUPS: FormatGroup[] = [
 export type AppSettings = {
   themeMode: ThemeMode;
   seedColor: string;
-  defaultRule: number;
+  defaultKeepRule: KeepRuleConfig;
   defaultCleanupMode: CleanupMode;
   defaultDestination: string | null;
   defaultPruneEmpty: boolean;
@@ -34,7 +35,7 @@ const LEGACY_STORAGE_KEY = "duplicate-image-cleaner.settings.v1";
 export const DEFAULT_SETTINGS: AppSettings = {
   themeMode: "system",
   seedColor: SEED_PRESETS[0].hex,
-  defaultRule: 0,
+  defaultKeepRule: { manual: false, criteria: [...DEFAULT_KEEP_RULE.criteria] },
   defaultCleanupMode: "trash",
   defaultDestination: null,
   defaultPruneEmpty: false,
@@ -48,7 +49,7 @@ export function loadSettings(): AppSettings {
     const legacyRaw = !raw ? window.localStorage.getItem(LEGACY_STORAGE_KEY) : null;
     const source = raw ?? legacyRaw;
     if (!source) return { ...DEFAULT_SETTINGS };
-    const parsed = JSON.parse(source) as Partial<AppSettings>;
+    const parsed = JSON.parse(source) as Partial<AppSettings> & { defaultRule?: number };
     const enabled = Array.isArray(parsed.enabledFormats)
       ? parsed.enabledFormats.filter((id) => FORMAT_GROUPS.some((g) => g.id === id))
       : DEFAULT_SETTINGS.enabledFormats;
@@ -77,10 +78,7 @@ export function loadSettings(): AppSettings {
           ? parsed.themeMode
           : DEFAULT_SETTINGS.themeMode,
       seedColor,
-      defaultRule:
-        typeof parsed.defaultRule === "number" && parsed.defaultRule >= 0 && parsed.defaultRule <= 5
-          ? parsed.defaultRule
-          : DEFAULT_SETTINGS.defaultRule,
+      defaultKeepRule: normalizeKeepRule(parsed.defaultKeepRule ?? parsed.defaultRule),
       defaultCleanupMode,
       defaultDestination,
       defaultPruneEmpty: Boolean(parsed.defaultPruneEmpty),

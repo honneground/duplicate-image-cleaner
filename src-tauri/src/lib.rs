@@ -194,6 +194,33 @@ fn open_containing_folder(#[allow(unused_variables)] path: String) -> Result<(),
 }
 
 #[tauri::command]
+async fn get_thumbnail(id: usize) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = {
+            let guard = SESSION
+                .try_lock()
+                .map_err(|_| "Operation in progress".to_string())?;
+            guard
+                .as_ref()
+                .and_then(|s| {
+                    s.report
+                        .groups
+                        .iter()
+                        .flatten()
+                        .find(|p| p.id == id)
+                        .map(|p| p.path.clone())
+                })
+                .ok_or_else(|| "Unknown image".to_string())?
+        };
+        decode_image(&path)
+            .and_then(|img| img.first_frame_thumbnail(128, 128))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn get_preview(id: usize) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let path = {
@@ -337,6 +364,7 @@ pub fn run() {
             set_window_theme,
             get_progress,
             cancel_operation,
+            get_thumbnail,
             get_preview,
             start_scan,
             prepare_mobile_cleanup,

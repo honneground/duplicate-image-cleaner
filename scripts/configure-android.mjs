@@ -106,6 +106,7 @@ import android.provider.Settings
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -121,6 +122,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class MainActivity : TauriActivity() {
+  override val handleBackNavigation: Boolean = false
+
   private var webViewRef: WebView? = null
   private lateinit var mediaActionLauncher: ActivityResultLauncher<IntentSenderRequest>
   private var pendingCleanupCount: Int = 0
@@ -177,6 +180,28 @@ class MainActivity : TauriActivity() {
       WindowInsetsCompat.CONSUMED
     }
     ViewCompat.requestApplyInsets(content)
+
+    val backCallback = object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        val wv = webViewRef
+        if (wv == null) {
+          isEnabled = false
+          onBackPressedDispatcher.onBackPressed()
+          isEnabled = true
+          return
+        }
+        wv.evaluateJavascript(
+          "(function(){ return window.__handleAndroidBack ? Boolean(window.__handleAndroidBack()) : false; })()"
+        ) { result ->
+          if (result != "true") {
+            isEnabled = false
+            onBackPressedDispatcher.onBackPressed()
+            isEnabled = true
+          }
+        }
+      }
+    }
+    onBackPressedDispatcher.addCallback(this, backCallback)
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -411,40 +436,59 @@ class MainActivity : TauriActivity() {
         normalized.startsWith("/sdcard/") -> normalized.removePrefix("/sdcard/")
         else -> null
       }
-      if (rel != null) {
-        val docId = if (rel.isEmpty()) "primary:" else "primary:$rel"
-        val docUri = DocumentsContract.buildDocumentUri(
-          "com.android.externalstorage.documents",
-          docId
-        )
+      if (rel == null) {
+        return false
+      }
+      val docId = if (rel.isEmpty()) "primary:" else "primary:$rel"
+      val docUri = DocumentsContract.buildDocumentUri(
+        "com.android.externalstorage.documents",
+        docId
+      )
+
+      // 1. Direct directory view URI (no FLAG_GRANT_READ_URI_PERMISSION to avoid SecurityException).
+      try {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+          putExtra(DocumentsContract.EXTRA_INITIAL_URI, docUri)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(intent)
+        return true
+      } catch (_: Exception) {
+      }
+
+      // 2. Explicit Android Files / DocumentsUI packages.
+      for (pkg in listOf("com.google.android.documentsui", "com.android.documentsui")) {
         try {
           val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(DocumentsContract.EXTRA_INITIAL_URI, docUri)
+            setPackage(pkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
           }
           startActivity(intent)
           return true
         } catch (_: Exception) {
         }
-        try {
-          val rootUri = DocumentsContract.buildRootUri(
-            "com.android.externalstorage.documents",
-            "primary"
-          )
-          val fallback = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(rootUri, "vnd.android.document/root")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          }
-          startActivity(fallback)
-          return true
-        } catch (_: Exception) {
+      }
+
+      // 3. Storage root URI with initial directory hint.
+      try {
+        val rootUri = DocumentsContract.buildRootUri(
+          "com.android.externalstorage.documents",
+          "primary"
+        )
+        val fallback = Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(rootUri, "vnd.android.document/root")
+          putExtra(DocumentsContract.EXTRA_INITIAL_URI, docUri)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        startActivity(fallback)
+        return true
+      } catch (_: Exception) {
       }
-      val downloads = Intent("android.intent.action.VIEW_DOWNLOADS").apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      }
-      startActivity(downloads)
-      true
+
+      false
     } catch (_: Exception) {
       false
     }

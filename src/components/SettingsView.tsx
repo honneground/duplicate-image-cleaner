@@ -1,7 +1,9 @@
-import { CheckIcon, FolderOpenIcon } from "./Icons.tsx";
+import { useState } from "react";
+import { CheckIcon, FolderOpenIcon, TuneIcon } from "./Icons.tsx";
+import { KeepRuleModal } from "./KeepRuleModal.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
 import { Switch } from "./Switch.tsx";
-import { rules } from "../rules.ts";
+import { formatKeepRuleSummary } from "../rules.ts";
 import { DEFAULT_SETTINGS, FORMAT_GROUPS, type AppSettings, type CleanupMode } from "../settings.ts";
 import { SEED_PRESETS, type ThemeMode } from "../theme.ts";
 import { formatPath } from "../types.ts";
@@ -23,6 +25,8 @@ export function SettingsView({
   onChange,
   onPickDestination,
 }: SettingsViewProps) {
+  const [ruleModalOpen, setRuleModalOpen] = useState(false);
+
   function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     onChange({ ...settings, [key]: value });
   }
@@ -129,20 +133,19 @@ export function SettingsView({
         <section className="settings-group">
           <h2 className="settings-heading">Cleanup</h2>
 
-          <div className="setting-row">
-            <span className="setting-title">Default rule</span>
-            <select
-              className="m3-select"
-              aria-label="Default retention rule"
-              value={settings.defaultRule}
-              onChange={(e) => update("defaultRule", Number(e.target.value))}
+          <div className="setting-row is-wrap">
+            <span className="setting-title">Default keep rule</span>
+            <button
+              type="button"
+              className="m3-select-trigger keep-rule-trigger"
+              aria-label="Edit default keep rule"
+              onClick={() => setRuleModalOpen(true)}
             >
-              {rules.map((label, idx) => (
-                <option key={label} value={idx}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              <TuneIcon className="btn-glyph" />
+              <span className="m3-select-label">
+                {formatKeepRuleSummary(settings.defaultKeepRule)}
+              </span>
+            </button>
           </div>
 
           {(() => {
@@ -197,6 +200,19 @@ export function SettingsView({
           )}
         </section>
       </div>
+
+      {ruleModalOpen && (
+        <KeepRuleModal
+          title="Default keep rule"
+          applyLabel="Save"
+          value={settings.defaultKeepRule}
+          onClose={() => setRuleModalOpen(false)}
+          onApply={(next) => {
+            setRuleModalOpen(false);
+            update("defaultKeepRule", next);
+          }}
+        />
+      )}
     </div>
   );
 }

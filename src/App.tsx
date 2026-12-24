@@ -11,7 +11,7 @@ import { ScanView } from "./components/ScanView.tsx";
 import { SegmentedControl } from "./components/SegmentedControl.tsx";
 import { SettingsView } from "./components/SettingsView.tsx";
 import { Switch } from "./components/Switch.tsx";
-import { byName, pick, type Photo } from "./rules.ts";
+import { byName, pick, type KeepRuleConfig, type Photo } from "./rules.ts";
 import {
   expandEnabledExtensions,
   loadSettings,
@@ -27,6 +27,7 @@ import {
   requestAndroidPhotoAccess,
   runAndroidMediaCleanup,
 } from "./androidBridge.ts";
+import { pushBackHandler } from "./backStack.ts";
 import { applyMaterialTheme } from "./theme.ts";
 import {
   DEFAULT_PLATFORM_INFO,
@@ -40,7 +41,7 @@ import {
 
 type HistoryEntry = {
   ids: Set<number>;
-  rule: number;
+  rule: KeepRuleConfig;
 };
 
 type BrowserRequest = {
@@ -60,7 +61,7 @@ export function App() {
 
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState(0);
-  const [rule, setRule] = useState(() => loadSettings().defaultRule);
+  const [rule, setRule] = useState<KeepRuleConfig>(() => loadSettings().defaultKeepRule);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [activePhoto, setActivePhoto] = useState<Photo>();
@@ -110,6 +111,16 @@ export function App() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [syncStoragePermission]);
+
+  useEffect(() => {
+    return pushBackHandler(() => {
+      if (nav !== "scan") {
+        setNav("scan");
+        return true;
+      }
+      return false;
+    });
+  }, [nav]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
@@ -231,7 +242,13 @@ export function App() {
     });
   }
 
-  function updateSelection(nextIds: Set<number>, nextRule = rule) {
+  function toggleRootProtected(path: string) {
+    setRoots((prev) =>
+      prev.map((r) => (r.path === path ? { ...r, protected: !r.protected } : r))
+    );
+  }
+
+  function updateSelection(nextIds: Set<number>, nextRule: KeepRuleConfig = rule) {
     setHistory((prev) => [...prev.slice(-11), { ids: checked, rule }]);
     setChecked(nextIds);
     setRule(nextRule);
@@ -261,7 +278,9 @@ export function App() {
       const report = await invoke<ScanReport>("start_scan", { roots, options });
       setErrors(report.errors);
       const sorted = report.groups.map((g) => [...g].sort(byName));
-      const initialRule = compare ? 0 : settings.defaultRule;
+      const initialRule: KeepRuleConfig = compare
+        ? { manual: false, criteria: ["name_asc"] }
+        : settings.defaultKeepRule;
       setSearch("");
       setHistory([]);
       setGroups(sorted);
@@ -444,6 +463,7 @@ export function App() {
               onAddPicker={addViaPicker}
               onAddPaths={(paths) => addRootPaths(paths, false)}
               onShift={shiftRoot}
+              onToggleProtected={toggleRootProtected}
               onRemove={(path) => setRoots((prev) => prev.filter((r) => r.path !== path))}
               onRequestStorageAccess={requestStorageAccess}
               onStartScan={handleScan}

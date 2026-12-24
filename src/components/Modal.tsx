@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { pushBackHandler } from "../backStack.ts";
 
 type ModalProps = {
   children: ReactNode;
@@ -9,6 +10,8 @@ type ModalProps = {
 
 export function Modal({ children, onClose, ariaLabel, className }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const el = ref.current;
@@ -17,7 +20,12 @@ export function Modal({ children, onClose, ariaLabel, className }: ModalProps) {
     el.focus({ preventScroll: true });
     const scroller = el.querySelector<HTMLElement>(".inspector-modal-scroll");
     if (scroller) scroller.scrollTop = 0;
+    const popBack = pushBackHandler(() => {
+      onCloseRef.current();
+      return true;
+    });
     return () => {
+      popBack();
       if (el.open) el.close();
     };
   }, []);
