@@ -92,8 +92,11 @@ const mainActivityKt = `package ${pkgName}
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -921,6 +924,29 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun copyTextToClipboard(text: String): Boolean {
+    var copied = false
+    val latch = CountDownLatch(1)
+    runOnUiThread {
+      try {
+        val manager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (manager != null) {
+          manager.setPrimaryClip(ClipData.newPlainText("Duplicate Image Cleaner", text))
+          copied = true
+        }
+      } catch (_: Exception) {
+        copied = false
+      } finally {
+        latch.countDown()
+      }
+    }
+    try {
+      latch.await(2, TimeUnit.SECONDS)
+    } catch (_: Exception) {
+    }
+    return copied
+  }
+
   private fun openExternalUrl(url: String): Boolean {
     if (!url.startsWith("https://github.com/honneground/duplicate-image-cleaner")) {
       return false
@@ -1046,6 +1072,9 @@ class MainActivity : TauriActivity() {
 
     @JavascriptInterface
     fun apiLevel(): Int = Build.VERSION.SDK_INT
+
+    @JavascriptInterface
+    fun copyText(text: String): Boolean = copyTextToClipboard(text)
 
     @JavascriptInterface
     fun openUrl(url: String): Boolean = openExternalUrl(url)

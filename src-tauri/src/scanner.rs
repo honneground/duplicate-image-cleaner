@@ -277,6 +277,10 @@ fn read_single_photo(item: &DiscoveredFile, next_id: &AtomicUsize) -> Result<Pho
     Ok(photo)
 }
 
+fn is_hidden_entry(entry: &walkdir::DirEntry) -> bool {
+    entry.depth() > 0 && entry.file_name().to_string_lossy().starts_with('.')
+}
+
 pub fn scan_folders(
     roots: Vec<RootFolder>,
     options: &ScanOptions,
@@ -297,7 +301,7 @@ pub fn scan_folders(
         if !options.include_subfolders {
             walker = walker.max_depth(1);
         }
-        for entry_result in walker {
+        for entry_result in walker.into_iter().filter_entry(|e| !is_hidden_entry(e)) {
             ensure!(!progress.cancelled(), "Scan cancelled");
             let entry = match entry_result {
                 Ok(e) => e,
@@ -396,4 +400,49 @@ pub fn scan_folders(
 
     ensure!(!progress.cancelled(), "Scan cancelled");
     Ok(ScanSession { roots, report })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{ImageFormat, Rgba, RgbaImage};
+    use std::sync::Mutex;
+
+    #[test]
+    fn skips_hidden_directories_and_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(".selected_hidden_root");
+        let hidden_sub = root.join(".gs_fs0");
+        fs::create_dir_all(&hidden_sub).unwrap();
+
+        let img = RgbaImage::from_pixel(2, 2, Rgba([10, 20, 30, 255]));
+        img.save_with_format(root.join("a.png"), ImageFormat::Png).unwrap();
+        img.save_with_format(root.join("b.png"), ImageFormat::Png).unwrap();
+        fs::write(hidden_sub.join(".0.jpg"), b"not a real jpeg").unwrap();
+        fs::write(root.join(".trashed-1.jpg"), b"not a real jpeg").unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let done = AtomicUsize::new(0);
+        let total = AtomicUsize::new(0);
+        let phase = Mutex::new(String::new());
+        let next_id = AtomicUsize::new(1);
+        let progress = ScanProgress {
+            cancel: &cancel,
+            done: &done,
+            total: &total,
+            phase: &phase,
+            next_id: &next_id,
+        };
+
+        let session = scan_folders(
+            vec![RootFolder { path: root, protected: false }],
+            &ScanOptions::default(),
+            &progress,
+        )
+        .unwrap();
+
+        assert_eq!(session.report.count, 2);
+        assert_eq!(session.report.groups.len(), 1);
+        assert!(session.report.errors.is_empty(), "errors: {:?}", session.report.errors);
+    }
 }

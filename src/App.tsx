@@ -21,6 +21,7 @@ import {
 } from "./settings.ts";
 import {
   androidSupportsTrash,
+  copyAndroidText,
   hasAndroidMediaCleanup,
   hasAndroidPhotoAccess,
   isAndroidMediaStoreFolderPath,
@@ -533,6 +534,35 @@ export function App() {
     }
   }
 
+  async function copyTextToClipboard(text: string): Promise<boolean> {
+    if (platform.is_mobile && copyAndroidText(text)) {
+      return true;
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fall through to legacy DOM copy fallback.
+    }
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      textarea.style.pointerEvents = "none";
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
   async function handleOpenUrl(url: string) {
     if (platform.is_mobile) {
       if (!openAndroidUrl(url)) {
@@ -662,9 +692,8 @@ export function App() {
               errors={errors}
               onClear={() => setErrors([])}
               onCopy={() => {
-                navigator.clipboard?.writeText(errors.join("\n")).then(
-                  () => showNotice("Copied log"),
-                  () => showNotice("Copy failed")
+                void copyTextToClipboard(errors.join("\n")).then((ok) =>
+                  showNotice(ok ? "Copied log" : "Copy failed")
                 );
               }}
             />

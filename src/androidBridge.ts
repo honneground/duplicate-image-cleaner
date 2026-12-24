@@ -20,6 +20,7 @@ declare global {
       requestPhotoAccess?: () => void;
       supportsTrash?: () => boolean;
       apiLevel?: () => number;
+      copyText?: (text: string) => boolean;
       openUrl?: (url: string) => boolean;
       openFolder?: (path: string) => boolean;
       pickSafFolder?: () => void;
@@ -100,6 +101,16 @@ export function isAndroidMediaStoreFolderPath(rawPath: string): boolean {
   if (segments.some((s) => s === "." || s === ".." || s.includes("\0"))) return false;
   const root = segments[0].toLowerCase();
   return root === "pictures" || root === "dcim";
+}
+
+export function copyAndroidText(text: string): boolean {
+  try {
+    const bridge = window.AndroidSystemBars;
+    if (!bridge || typeof bridge.copyText !== "function") return false;
+    return Boolean(bridge.copyText(text));
+  } catch {
+    return false;
+  }
 }
 
 export function openAndroidUrl(url: string): boolean {
