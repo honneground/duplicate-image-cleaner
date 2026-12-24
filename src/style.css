@@ -11,6 +11,8 @@
   --md-sys-motion-spatial-fast: cubic-bezier(0.42, 1.67, 0.21, 0.9);
   --md-sys-motion-spatial-default: cubic-bezier(0.38, 1.21, 0.22, 1);
   --md-sys-motion-effects-fast: cubic-bezier(0.31, 0.94, 0.34, 1);
+  --md-sys-motion-press-in: cubic-bezier(0.2, 0, 0, 1);
+  --md-sys-motion-press-out: cubic-bezier(0.22, 1.12, 0.36, 1);
   --md-sys-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.08), 0 1px 3px 1px rgba(0, 0, 0, 0.04);
   --md-sys-elevation-3: 0 4px 14px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
 
@@ -217,7 +219,7 @@ body.is-reordering * {
   place-items: center;
   transition: background 200ms var(--md-sys-motion-effects-fast),
     color 200ms var(--md-sys-motion-effects-fast),
-    transform 240ms var(--md-sys-motion-spatial-fast);
+    transform 200ms var(--md-sys-motion-press-out);
 }
 
 .rail-item:focus {
@@ -240,7 +242,10 @@ body.is-reordering * {
 }
 
 .rail-item:active:not(:disabled) .rail-pill {
-  transform: scale(0.94);
+  transform: scale(0.95);
+  transition: background 90ms var(--md-sys-motion-press-in),
+    color 90ms var(--md-sys-motion-press-in),
+    transform 100ms var(--md-sys-motion-press-in);
 }
 
 .rail-item.is-active {
@@ -426,7 +431,7 @@ body.is-reordering * {
 .m3-btn {
   height: 40px;
   padding: 0 20px;
-  border-radius: var(--md-sys-shape-corner-full);
+  border-radius: 20px;
   border: 1px solid transparent;
   display: inline-flex;
   align-items: center;
@@ -437,14 +442,18 @@ body.is-reordering * {
   cursor: pointer;
   white-space: nowrap;
   transition: background 160ms var(--md-sys-motion-effects-fast),
-    border-radius 220ms var(--md-sys-motion-spatial-fast),
-    transform 160ms var(--md-sys-motion-spatial-fast),
+    border-radius 240ms var(--md-sys-motion-press-out),
+    transform 220ms var(--md-sys-motion-press-out),
     box-shadow 180ms var(--md-sys-motion-effects-fast);
 }
 
 .m3-btn:active:not(:disabled) {
-  border-radius: var(--md-sys-shape-corner-md);
-  transform: scale(0.98);
+  border-radius: 10px;
+  transform: scale(0.985);
+  transition: background 90ms var(--md-sys-motion-press-in),
+    border-radius 110ms var(--md-sys-motion-press-in),
+    transform 110ms var(--md-sys-motion-press-in),
+    box-shadow 110ms var(--md-sys-motion-press-in);
 }
 
 .m3-btn:disabled {
@@ -455,8 +464,13 @@ body.is-reordering * {
 .m3-btn-lg {
   height: 52px;
   padding: 0 30px;
+  border-radius: 26px;
   font-size: 15.5px;
   box-shadow: var(--md-sys-elevation-1);
+}
+
+.m3-btn-lg:active:not(:disabled) {
+  border-radius: 14px;
 }
 
 .m3-btn-filled {
@@ -485,6 +499,11 @@ body.is-reordering * {
   color: var(--md-sys-color-primary);
   padding: 0 14px;
   height: 36px;
+  border-radius: 18px;
+}
+
+.m3-btn-text:active:not(:disabled) {
+  border-radius: 10px;
 }
 
 @media (hover: hover) {
@@ -515,6 +534,30 @@ body.is-reordering * {
   }
 }
 
+.m3-btn-filled:active:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-on-primary) 14%, var(--md-sys-color-primary));
+}
+
+.m3-btn-danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-on-error) 14%, var(--md-sys-color-error));
+}
+
+.m3-btn-tonal:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--md-sys-color-on-secondary-container) 14%,
+    var(--md-sys-color-secondary-container)
+  );
+}
+
+.m3-btn-outlined:active:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
+}
+
+.m3-btn-text:active:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
+}
+
 .m3-icon-btn {
   width: 36px;
   height: 36px;
@@ -529,7 +572,7 @@ body.is-reordering * {
   flex-shrink: 0;
   transition: background 160ms var(--md-sys-motion-effects-fast),
     color 160ms var(--md-sys-motion-effects-fast),
-    transform 180ms var(--md-sys-motion-spatial-fast);
+    transform 200ms var(--md-sys-motion-press-out);
 }
 
 .m3-icon-btn.has-border {
@@ -546,6 +589,23 @@ body.is-reordering * {
     background: var(--md-sys-color-error-container);
     color: var(--md-sys-color-on-error-container);
   }
+}
+
+.m3-icon-btn:active:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 14%, transparent);
+  transform: scale(0.94);
+  transition: background 90ms var(--md-sys-motion-press-in),
+    color 90ms var(--md-sys-motion-press-in),
+    transform 100ms var(--md-sys-motion-press-in);
+}
+
+.m3-icon-btn.is-danger:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--md-sys-color-on-error-container) 12%,
+    var(--md-sys-color-error-container)
+  );
+  color: var(--md-sys-color-on-error-container);
 }
 
 .m3-icon-btn:disabled {
@@ -587,9 +647,9 @@ body.is-reordering * {
   cursor: pointer;
   box-shadow: var(--md-sys-elevation-1);
   transition: background 180ms var(--md-sys-motion-effects-fast),
-    border-radius 240ms var(--md-sys-motion-spatial-fast),
+    border-radius 240ms var(--md-sys-motion-press-out),
     box-shadow 180ms var(--md-sys-motion-effects-fast),
-    transform 180ms var(--md-sys-motion-spatial-fast);
+    transform 220ms var(--md-sys-motion-press-out);
 }
 
 @media (hover: hover) {
@@ -604,8 +664,17 @@ body.is-reordering * {
 }
 
 .m3-fab:active:not(:disabled) {
-  border-radius: var(--md-sys-shape-corner-md);
-  transform: scale(0.97);
+  border-radius: 12px;
+  transform: scale(0.98);
+  background: color-mix(
+    in srgb,
+    var(--md-sys-color-on-primary-container) 14%,
+    var(--md-sys-color-primary-container)
+  );
+  transition: background 90ms var(--md-sys-motion-press-in),
+    border-radius 110ms var(--md-sys-motion-press-in),
+    box-shadow 110ms var(--md-sys-motion-press-in),
+    transform 110ms var(--md-sys-motion-press-in);
 }
 
 .m3-fab:disabled {
@@ -1474,14 +1543,23 @@ body.is-reordering * {
   cursor: pointer;
   transition: background 160ms var(--md-sys-motion-effects-fast),
     color 160ms var(--md-sys-motion-effects-fast),
-    border-radius 220ms var(--md-sys-motion-spatial-fast);
+    border-radius 220ms var(--md-sys-motion-press-out),
+    transform 200ms var(--md-sys-motion-press-out);
+}
+
+.m3-filter-chip:active:not(:disabled) {
+  transform: scale(0.97);
+  transition: background 90ms var(--md-sys-motion-press-in),
+    color 90ms var(--md-sys-motion-press-in),
+    border-radius 110ms var(--md-sys-motion-press-in),
+    transform 100ms var(--md-sys-motion-press-in);
 }
 
 .m3-filter-chip.is-selected {
   background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);
   border-color: transparent;
-  border-radius: var(--md-sys-shape-corner-full);
+  border-radius: 16px;
 }
 
 .chip-glyph {
@@ -2388,12 +2466,14 @@ body.is-reordering * {
   gap: 5px;
   height: 28px;
   padding: 0 10px;
-  transition: transform 160ms var(--md-sys-motion-spatial-fast),
+  transition: transform 200ms var(--md-sys-motion-press-out),
     filter 140ms var(--md-sys-motion-effects-fast);
 }
 
 .m3-tag.is-interactive:active:not(:disabled) {
-  transform: scale(0.95);
+  transform: scale(0.96);
+  transition: transform 100ms var(--md-sys-motion-press-in),
+    filter 90ms var(--md-sys-motion-press-in);
 }
 
 .m3-tag.is-interactive:disabled {
