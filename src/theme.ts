@@ -30,6 +30,17 @@ export function resolveIsDark(mode: ThemeMode): boolean {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 }
 
+/** Theme-aware Accent swatch color: brighter luminous tone in Light mode with crisp contrast check. */
+export function getSwatchDisplayColor(seedHex: string, isDark: boolean): { fill: string; check: string } {
+  const hct = Hct.fromInt(argbFromHex(seedHex));
+  if (!isDark) {
+    const bright = Hct.from(hct.hue, Math.min(Math.max(hct.chroma * 1.15, hct.chroma), 64), 68);
+    return { fill: hexFromArgb(bright.toInt()), check: "#1C1B1F" };
+  }
+  const deep = Hct.from(hct.hue, Math.max(hct.chroma, 32), 48);
+  return { fill: hexFromArgb(deep.toInt()), check: "#FFFFFF" };
+}
+
 /** Generate and apply official Material 3 Expressive (2025 spec) HCT color tokens. */
 export function applyMaterialTheme(seedHex: string, mode: ThemeMode): boolean {
   const isDark = resolveIsDark(mode);

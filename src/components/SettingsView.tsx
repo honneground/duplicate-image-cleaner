@@ -5,11 +5,12 @@ import { SegmentedControl } from "./SegmentedControl.tsx";
 import { Switch } from "./Switch.tsx";
 import { formatKeepRuleSummary } from "../rules.ts";
 import { DEFAULT_SETTINGS, FORMAT_GROUPS, type AppSettings, type CleanupMode } from "../settings.ts";
-import { SEED_PRESETS, type ThemeMode } from "../theme.ts";
+import { getSwatchDisplayColor, SEED_PRESETS, type ThemeMode } from "../theme.ts";
 import { formatPath } from "../types.ts";
 
 type SettingsViewProps = {
   settings: AppSettings;
+  isDark: boolean;
   supportsTrash: boolean;
   supportsFolderMove: boolean;
   supportsPruneEmpty: boolean;
@@ -19,6 +20,7 @@ type SettingsViewProps = {
 
 export function SettingsView({
   settings,
+  isDark,
   supportsTrash,
   supportsFolderMove,
   supportsPruneEmpty,
@@ -76,6 +78,7 @@ export function SettingsView({
             <div className="swatch-row" role="radiogroup" aria-label="Accent color">
               {SEED_PRESETS.map((preset) => {
                 const selected = settings.seedColor.toLowerCase() === preset.hex.toLowerCase();
+                const swatch = getSwatchDisplayColor(preset.hex, isDark);
                 return (
                   <button
                     key={preset.id}
@@ -85,10 +88,12 @@ export function SettingsView({
                     aria-label={preset.label}
                     title={preset.label}
                     className={`swatch ${selected ? "is-selected" : ""}`}
-                    style={{ background: preset.hex }}
+                    style={{ background: swatch.fill }}
                     onClick={() => update("seedColor", preset.hex)}
                   >
-                    {selected && <CheckIcon className="swatch-check" />}
+                    {selected && (
+                      <CheckIcon className="swatch-check" style={{ color: swatch.check }} />
+                    )}
                   </button>
                 );
               })}

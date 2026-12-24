@@ -1345,7 +1345,6 @@ select {
 .swatch-check {
   width: 15px;
   height: 15px;
-  color: #ffffff;
 }
 
 .filter-chips {
@@ -2369,10 +2368,45 @@ select {
   gap: 8px;
 }
 
+.drag-handle {
+  width: 36px;
+  height: 36px;
+  touch-action: none;
+  cursor: grab;
+  color: var(--md-sys-color-on-surface-variant);
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.drag-handle.is-grabbing {
+  cursor: grabbing;
+  color: var(--md-sys-color-primary);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
+}
+
+.is-dragging-row {
+  position: relative;
+  z-index: 10;
+  background: var(--md-sys-color-surface-container-highest) !important;
+  box-shadow: var(--md-sys-elevation-3);
+  border-radius: var(--md-sys-shape-corner-lg);
+  transition: none !important;
+}
+
 .rule-level-row {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 2px 0;
+  border-radius: var(--md-sys-shape-corner-lg);
+}
+
+@media (max-width: 760px) {
+  .drag-handle {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 .rule-level-row .m3-icon-btn {

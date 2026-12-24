@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon, PlusIcon } from "./Icons.tsx";
+import { CloseIcon, DragHandleIcon, PlusIcon } from "./Icons.tsx";
 import { M3Select } from "./M3Select.tsx";
 import { Modal } from "./Modal.tsx";
 import { KEEP_CRITERIA, type KeepCriterion, type KeepRuleConfig } from "../rules.ts";
+import { usePointerReorder } from "../usePointerReorder.ts";
 import { SegmentedControl } from "./SegmentedControl.tsx";
 
 type KeepRuleModalProps = {
@@ -33,13 +34,14 @@ export function KeepRuleModal({
     setCriteria((prev) => prev.map((id, i) => (i === index ? nextId : id)));
   }
 
-  function moveLevel(index: number, delta: number) {
+  function reorderLevel(from: number, to: number) {
     setCriteria((prev) => {
-      const target = index + delta;
-      if (target < 0 || target >= prev.length) return prev;
+      if (from === to || from < 0 || to < 0 || from >= prev.length || to >= prev.length) {
+        return prev;
+      }
       const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      next.splice(target, 0, moved);
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
       return next;
     });
   }
@@ -61,11 +63,14 @@ export function KeepRuleModal({
     setCriteria((prev) => [...prev, smartPick.id]);
   }
 
+  const reorder = usePointerReorder(criteria.length, reorderLevel);
+
   return (
     <Modal ariaLabel={title} onClose={onClose}>
       <h2 className="dialog-title">{title}</h2>
       <p className="dialog-sub">
         When two copies tie on level 1, the next level decides which one to keep.
+        {criteria.length > 1 ? " Drag the handle to reorder." : ""}
       </p>
 
       <div className="dialog-option">
@@ -91,9 +96,26 @@ export function KeepRuleModal({
             const options = KEEP_CRITERIA.filter(
               (c) => c.id === criterion || !criteria.includes(c.id)
             ).map((c) => ({ value: c.id, label: c.label }));
+            const dragging = reorder.isDragging(index);
 
             return (
-              <div className="rule-level-row" key={`${index}-${criterion}`}>
+              <div
+                ref={reorder.setRowRef(index)}
+                className={`rule-level-row ${dragging ? "is-dragging-row" : ""}`}
+                style={reorder.getRowStyle(index)}
+                key={criterion}
+              >
+                {criteria.length > 1 && (
+                  <button
+                    type="button"
+                    className={`m3-icon-btn drag-handle ${dragging ? "is-grabbing" : ""}`}
+                    aria-label={`Drag to reorder level ${index + 1}`}
+                    title="Drag to reorder"
+                    {...reorder.getHandleProps(index)}
+                  >
+                    <DragHandleIcon className="icon-18" />
+                  </button>
+                )}
                 <span className="rule-level-badge tabular">{index + 1}</span>
                 <div className="rule-level-select">
                   <M3Select
@@ -104,39 +126,15 @@ export function KeepRuleModal({
                     className="full-w"
                   />
                 </div>
-                <div className="rule-level-actions">
-                  {criteria.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        className="m3-icon-btn"
-                        aria-label={`Move level ${index + 1} up`}
-                        disabled={index === 0}
-                        onClick={() => moveLevel(index, -1)}
-                      >
-                        <ChevronUpIcon className="icon-18" />
-                      </button>
-                      <button
-                        type="button"
-                        className="m3-icon-btn"
-                        aria-label={`Move level ${index + 1} down`}
-                        disabled={index === criteria.length - 1}
-                        onClick={() => moveLevel(index, 1)}
-                      >
-                        <ChevronDownIcon className="icon-18" />
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    className="m3-icon-btn is-danger"
-                    aria-label={`Remove level ${index + 1}`}
-                    disabled={criteria.length <= 1}
-                    onClick={() => removeLevel(index)}
-                  >
-                    <CloseIcon className="icon-18" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="m3-icon-btn is-danger"
+                  aria-label={`Remove level ${index + 1}`}
+                  disabled={criteria.length <= 1}
+                  onClick={() => removeLevel(index)}
+                >
+                  <CloseIcon className="icon-18" />
+                </button>
               </div>
             );
           })}

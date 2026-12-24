@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
-  ChevronDownIcon,
-  ChevronUpIcon,
   CloseIcon,
+  DragHandleIcon,
   HelpIcon,
   PlayIcon,
   PlusIcon,
@@ -14,6 +13,7 @@ import { Modal } from "./Modal.tsx";
 import { ScanHeroArt } from "./ScanHeroArt.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
 import { formatWrappablePath, splitPathDisplay, type RootFolder } from "../types.ts";
+import { usePointerReorder } from "../usePointerReorder.ts";
 
 type ScanViewProps = {
   roots: RootFolder[];
@@ -24,7 +24,7 @@ type ScanViewProps = {
   onModeChange: (compare: boolean) => void;
   onAddPicker: (protect: boolean) => void;
   onAddPaths: (paths: string[]) => void;
-  onShift: (index: number, delta: number) => void;
+  onReorder: (from: number, to: number) => void;
   onToggleProtected: (path: string) => void;
   onRemove: (path: string) => void;
   onRequestStorageAccess: () => void;
@@ -40,7 +40,7 @@ export function ScanView({
   onModeChange,
   onAddPicker,
   onAddPaths,
-  onShift,
+  onReorder,
   onToggleProtected,
   onRemove,
   onRequestStorageAccess,
@@ -48,6 +48,7 @@ export function ScanView({
 }: ScanViewProps) {
   const [dragging, setDragging] = useState(false);
   const [showCompareHelp, setShowCompareHelp] = useState(false);
+  const reorder = usePointerReorder(roots.length, onReorder);
   const hasProtected = roots.some((r) => r.protected);
   const hasTarget = roots.some((r) => !r.protected);
   const canScan = !busy && hasTarget && (!compare || hasProtected);
@@ -203,8 +204,25 @@ export function ScanView({
             <div className="folder-list">
               {roots.map((root, index) => {
                 const display = splitPathDisplay(root.path);
+                const rowDragging = reorder.isDragging(index);
                 return (
-                  <div className="folder-row" key={root.path}>
+                  <div
+                    ref={reorder.setRowRef(index)}
+                    className={`folder-row ${rowDragging ? "is-dragging-row" : ""}`}
+                    style={reorder.getRowStyle(index)}
+                    key={root.path}
+                  >
+                    {roots.length > 1 && !busy && (
+                      <button
+                        type="button"
+                        className={`m3-icon-btn drag-handle ${rowDragging ? "is-grabbing" : ""}`}
+                        aria-label={`Drag to reorder ${display.name}`}
+                        title="Drag to reorder"
+                        {...reorder.getHandleProps(index)}
+                      >
+                        <DragHandleIcon className="icon-18" />
+                      </button>
+                    )}
                     {compare ? (
                       <button
                         type="button"
@@ -233,28 +251,6 @@ export function ScanView({
                       <span className="folder-path">{formatWrappablePath(display.full)}</span>
                     </div>
                     <div className="folder-row-actions">
-                      {roots.length > 1 && (
-                        <>
-                          <button
-                            type="button"
-                            className="m3-icon-btn"
-                            aria-label={`Move ${display.name} up`}
-                            disabled={busy || index === 0}
-                            onClick={() => onShift(index, -1)}
-                          >
-                            <ChevronUpIcon className="icon-18" />
-                          </button>
-                          <button
-                            type="button"
-                            className="m3-icon-btn"
-                            aria-label={`Move ${display.name} down`}
-                            disabled={busy || index === roots.length - 1}
-                            onClick={() => onShift(index, 1)}
-                          >
-                            <ChevronDownIcon className="icon-18" />
-                          </button>
-                        </>
-                      )}
                       <button
                         type="button"
                         className="m3-icon-btn is-danger"

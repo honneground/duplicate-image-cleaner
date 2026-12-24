@@ -28,7 +28,7 @@ import {
   runAndroidMediaCleanup,
 } from "./androidBridge.ts";
 import { pushBackHandler } from "./backStack.ts";
-import { applyMaterialTheme } from "./theme.ts";
+import { applyMaterialTheme, resolveIsDark } from "./theme.ts";
 import {
   DEFAULT_PLATFORM_INFO,
   formatBytes,
@@ -52,6 +52,7 @@ type BrowserRequest = {
 export function App() {
   const [platform, setPlatform] = useState<PlatformInfo>(DEFAULT_PLATFORM_INFO);
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [isDark, setIsDark] = useState(() => resolveIsDark(loadSettings().themeMode));
   const [nav, setNav] = useState<NavDestination>("scan");
 
   const [roots, setRoots] = useState<RootFolder[]>([]);
@@ -131,7 +132,7 @@ export function App() {
 
   // Apply official Material 3 Expressive 2025 HCT palette, sync native title bar, and track system scheme.
   useEffect(() => {
-    applyMaterialTheme(settings.seedColor, settings.themeMode);
+    setIsDark(applyMaterialTheme(settings.seedColor, settings.themeMode));
     saveSettings(settings);
     if ("__TAURI_INTERNALS__" in window && !platform.is_mobile) {
       invoke("set_window_theme", { mode: settings.themeMode }).catch(() => {});
@@ -139,7 +140,7 @@ export function App() {
     if (settings.themeMode !== "system") return;
 
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const listener = () => applyMaterialTheme(settings.seedColor, "system");
+    const listener = () => setIsDark(applyMaterialTheme(settings.seedColor, "system"));
     mq.addEventListener("change", listener);
     return () => mq.removeEventListener("change", listener);
   }, [settings, platform.is_mobile]);
@@ -231,13 +232,14 @@ export function App() {
     void pickFolder(title, (path) => addRootPaths([path], protect));
   }
 
-  function shiftRoot(index: number, delta: number) {
+  function reorderRoot(from: number, to: number) {
     setRoots((prev) => {
+      if (from === to || from < 0 || to < 0 || from >= prev.length || to >= prev.length) {
+        return prev;
+      }
       const next = [...prev];
-      const target = index + delta;
-      if (target < 0 || target >= next.length) return prev;
-      const [moved] = next.splice(index, 1);
-      next.splice(target, 0, moved);
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
       return next;
     });
   }
@@ -462,7 +464,7 @@ export function App() {
               onModeChange={setCompare}
               onAddPicker={addViaPicker}
               onAddPaths={(paths) => addRootPaths(paths, false)}
-              onShift={shiftRoot}
+              onReorder={reorderRoot}
               onToggleProtected={toggleRootProtected}
               onRemove={(path) => setRoots((prev) => prev.filter((r) => r.path !== path))}
               onRequestStorageAccess={requestStorageAccess}
@@ -515,6 +517,7 @@ export function App() {
           {nav === "settings" && (
             <SettingsView
               settings={settings}
+              isDark={isDark}
               supportsTrash={effectiveSupportsTrash}
               supportsFolderMove={platform.supports_folder_move}
               supportsPruneEmpty={platform.supports_prune_empty}
