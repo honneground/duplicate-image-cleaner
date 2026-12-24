@@ -23,11 +23,11 @@ Prebuilt binaries are available on the [Releases](https://github.com/honneground
   irm https://honneground.github.io/duplicate-image-cleaner/install.ps1 | iex
   ```
   Installs the portable build per-user with a Start Menu shortcut and Uninstall entry (`$env:DIC_MODE = 'setup'` runs the NSIS installer instead).
-- **Linux**:
+- **macOS (Apple Silicon) & Linux**:
   ```sh
   curl -fsSL https://honneground.github.io/duplicate-image-cleaner/install.sh | sh
   ```
-  Automatically picks `.deb` on Debian/Ubuntu (or force AppImage without root via `curl -fsSL https://honneground.github.io/duplicate-image-cleaner/install.sh | DIC_METHOD=appimage sh`).
+  On macOS, installs to `/Applications` (or `~/Applications`) and clears the quarantine attribute automatically. On Linux, picks `.deb` on Debian/Ubuntu (or force AppImage without root via `curl -fsSL https://honneground.github.io/duplicate-image-cleaner/install.sh | DIC_METHOD=appimage sh`).
 - **Linux manual install**:
   - `.deb`: `sudo apt install ./duplicate-image-cleaner-*-linux-*.deb`
   - `.AppImage`: `chmod +x duplicate-image-cleaner-*-linux-*.AppImage && ./duplicate-image-cleaner-*-linux-*.AppImage`

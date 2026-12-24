@@ -5,6 +5,10 @@ REPO="honneground/duplicate-image-cleaner"
 PAGES_URL="https://honneground.github.io/duplicate-image-cleaner"
 METHOD="${DIC_METHOD:-auto}"
 VERSION="${DIC_VERSION:-}"
+APP_NAME="Duplicate Image Cleaner.app"
+
+TMP_DIR=""
+MOUNT_DIR=""
 
 die() {
   printf 'Error: %s\n' "$1" >&2
@@ -14,6 +18,18 @@ die() {
 have_cmd() {
   command -v "$1" >/dev/null 2>&1
 }
+
+cleanup() {
+  if [ -n "$MOUNT_DIR" ] && have_cmd hdiutil; then
+    hdiutil detach "$MOUNT_DIR" -quiet >/dev/null 2>&1 || hdiutil detach "$MOUNT_DIR" -force -quiet >/dev/null 2>&1 || true
+    MOUNT_DIR=""
+  fi
+  if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
+    rm -rf "$TMP_DIR"
+  fi
+}
+
+trap cleanup EXIT
 
 fetch() {
   url="$1"
@@ -38,25 +54,81 @@ fetch_stdout() {
   fi
 }
 
+resolve_version() {
+  if [ -n "$VERSION" ]; then
+    return
+  fi
+  API_URL="https://api.github.com/repos/${REPO}/releases/latest"
+  VERSION="$(fetch_stdout "$API_URL" | tr -d '\r\n' | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  if [ -z "$VERSION" ]; then
+    die "Could not determine the latest release version from GitHub."
+  fi
+}
+
 OS="$(uname -s)"
-if [ "$OS" != "Linux" ]; then
-  die "This installer only supports Linux (detected: $OS)."
+RAW_ARCH="$(uname -m)"
+
+if [ "$OS" = "Darwin" ]; then
+  if [ "$RAW_ARCH" = "x86_64" ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = "1" ]; then
+    RAW_ARCH="arm64"
+  fi
+  if [ "$RAW_ARCH" != "arm64" ]; then
+    die "macOS builds currently require Apple Silicon (arm64)."
+  fi
+
+  resolve_version
+  TMP_DIR="$(mktemp -d)"
+  BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
+  ASSET="duplicate-image-cleaner-${VERSION}-macos-arm64.dmg"
+  DMG_PATH="${TMP_DIR}/${ASSET}"
+  MOUNT_DIR="${TMP_DIR}/mnt"
+
+  printf 'Downloading %s...\n' "$ASSET"
+  fetch "${BASE_URL}/${ASSET}" "$DMG_PATH"
+
+  mkdir -p "$MOUNT_DIR"
+  hdiutil attach "$DMG_PATH" -nobrowse -readonly -mountpoint "$MOUNT_DIR" >/dev/null
+
+  if [ ! -d "${MOUNT_DIR}/${APP_NAME}" ]; then
+    die "Expected '${APP_NAME}' inside ${ASSET}."
+  fi
+
+  if [ -n "${DIC_INSTALL_DIR:-}" ]; then
+    INSTALL_DIR="$DIC_INSTALL_DIR"
+  elif [ -d /Applications ] && [ -w /Applications ]; then
+    INSTALL_DIR="/Applications"
+  elif [ -n "${HOME:-}" ]; then
+    INSTALL_DIR="${HOME}/Applications"
+  else
+    die "HOME environment variable is not set."
+  fi
+
+  TARGET_APP="${INSTALL_DIR}/${APP_NAME}"
+  mkdir -p "$INSTALL_DIR"
+  rm -rf "$TARGET_APP"
+  ditto "${MOUNT_DIR}/${APP_NAME}" "$TARGET_APP"
+  if have_cmd xattr; then
+    xattr -cr "$TARGET_APP" 2>/dev/null || true
+  fi
+
+  hdiutil detach "$MOUNT_DIR" -quiet >/dev/null 2>&1 || hdiutil detach "$MOUNT_DIR" -force -quiet >/dev/null 2>&1 || true
+  MOUNT_DIR=""
+
+  printf 'Installed Duplicate Image Cleaner %s (arm64) to %s\n' "$VERSION" "$TARGET_APP"
+  exit 0
 fi
 
-RAW_ARCH="$(uname -m)"
+if [ "$OS" != "Linux" ]; then
+  die "This installer only supports macOS and Linux (detected: $OS)."
+fi
+
 case "$RAW_ARCH" in
   x86_64|amd64) ARCH="x64" ;;
   aarch64|arm64) ARCH="arm64" ;;
   *) die "Unsupported Linux architecture: $RAW_ARCH" ;;
 esac
 
-if [ -z "$VERSION" ]; then
-  API_URL="https://api.github.com/repos/${REPO}/releases/latest"
-  VERSION="$(fetch_stdout "$API_URL" | tr -d '\r\n' | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
-  if [ -z "$VERSION" ]; then
-    die "Could not determine the latest release version from GitHub."
-  fi
-fi
+resolve_version
 
 case "$METHOD" in
   auto)
@@ -71,8 +143,6 @@ case "$METHOD" in
 esac
 
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
-
 BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
 
 if [ "$METHOD" = "deb" ]; then
