@@ -344,17 +344,19 @@ export function SettingsView({
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              className="m3-btn m3-btn-tonal"
-              disabled={checkingUpdate}
-              onClick={() => void handleCheckUpdates()}
-            >
-              {checkingUpdate ? "Checking…" : "Check for updates"}
-            </button>
+            {!isWeb && (
+              <button
+                type="button"
+                className="m3-btn m3-btn-tonal"
+                disabled={checkingUpdate}
+                onClick={() => void handleCheckUpdates()}
+              >
+                {checkingUpdate ? "Checking…" : "Check for updates"}
+              </button>
+            )}
           </div>
 
-          {updateResult?.status === "error" && (
+          {!isWeb && updateResult?.status === "error" && (
             <div className="setting-row setting-subrow is-wrap update-error-row">
               <p className="danger-note update-error-note">{updateResult.message}</p>
               <button
@@ -442,7 +444,7 @@ export function SettingsView({
         </section>
       </div>
 
-      {updateModalOpen && updateResult?.status === "available" && (
+      {!isWeb && updateModalOpen && updateResult?.status === "available" && (
         <Modal ariaLabel="Update available" onClose={() => setUpdateModalOpen(false)}>
           <h2 className="dialog-title">Update available</h2>
           <p className="dialog-sub tabular">
