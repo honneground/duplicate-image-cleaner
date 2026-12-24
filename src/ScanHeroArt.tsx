@@ -19,6 +19,18 @@ export function ScanHeroArt({ compare }: ScanHeroArtProps) {
   if (compare) {
     return (
       <svg className="hero-svg" viewBox="0 0 380 230" fill="none" aria-hidden="true">
+        <defs>
+          <clipPath id="hero-cmp-master-clip">
+            <rect x="5" y="5" width="34" height="40" rx="6" />
+          </clipPath>
+          <clipPath id="hero-cmp-tile-clip">
+            <rect width="44" height="58" rx="11" />
+          </clipPath>
+          <clipPath id="hero-cmp-target-clip">
+            <rect x="-26" y="-22" width="52" height="38" rx="8" />
+          </clipPath>
+        </defs>
+
         {/* Left tall rounded Library panel with crisp 2x2 photo grid */}
         <g className="hero-blob-group">
           <rect x="34" y="28" width="132" height="174" rx="36" fill="var(--hero-blob-bg)" />
@@ -27,28 +39,36 @@ export function ScanHeroArt({ compare }: ScanHeroArtProps) {
           <g transform="translate(52 52)">
             <rect width="44" height="58" rx="11" fill="#FAF8FF" />
             <rect x="5" y="5" width="34" height="40" rx="6" fill="var(--md-sys-color-primary-container)" />
-            <circle cx="29" cy="17" r="5" fill="#FFB74D" />
-            <path d="M5 42 L18 26 L26 35 L33 27 L39 42 Z" fill="var(--md-sys-color-primary)" />
+            <g clipPath="url(#hero-cmp-master-clip)">
+              <circle cx="29" cy="17" r="5" fill="#FFB74D" />
+              <path d="M2 46 L18 26 L26 35 L33 27 L42 46 Z" fill="var(--md-sys-color-primary)" />
+            </g>
           </g>
 
           {/* Top-right tonal tile */}
           <g transform="translate(104 52)">
             <rect width="44" height="58" rx="11" fill="var(--hero-back-card)" />
-            <circle cx="29" cy="17" r="5" fill="var(--hero-blob-bg)" />
-            <path d="M6 46 L20 29 L29 38 L38 28 L38 46 Z" fill="var(--hero-back-peak)" />
+            <g clipPath="url(#hero-cmp-tile-clip)">
+              <circle cx="29" cy="17" r="5" fill="var(--hero-blob-bg)" />
+              <path d="M2 58 L20 29 L29 38 L42 26 L46 58 Z" fill="var(--hero-back-peak)" />
+            </g>
           </g>
 
           {/* Bottom-left tonal tile */}
           <g transform="translate(52 120)">
             <rect width="44" height="58" rx="11" fill="var(--hero-back-card)" />
-            <path d="M6 46 L17 31 L27 40 L38 27 L38 46 Z" fill="var(--hero-back-peak)" />
+            <g clipPath="url(#hero-cmp-tile-clip)">
+              <path d="M2 58 L17 31 L27 40 L42 26 L46 58 Z" fill="var(--hero-back-peak)" />
+            </g>
           </g>
 
           {/* Bottom-right tonal tile */}
           <g transform="translate(104 120)">
             <rect width="44" height="58" rx="11" fill="var(--hero-ground-bg)" />
-            <circle cx="15" cy="19" r="5.5" fill="var(--md-sys-color-primary)" fillOpacity="0.65" />
-            <path d="M6 46 L22 28 L38 46 Z" fill="var(--md-sys-color-primary)" fillOpacity="0.55" />
+            <g clipPath="url(#hero-cmp-tile-clip)">
+              <circle cx="15" cy="19" r="5.5" fill="var(--md-sys-color-primary)" fillOpacity="0.65" />
+              <path d="M2 58 L22 28 L44 58 Z" fill="var(--md-sys-color-primary)" fillOpacity="0.55" />
+            </g>
           </g>
 
           {/* Right organic 4-lobe Clover Target chamber */}
@@ -56,8 +76,10 @@ export function ScanHeroArt({ compare }: ScanHeroArtProps) {
           <g transform="translate(278 140) rotate(7)">
             <rect x="-34" y="-30" width="68" height="60" rx="13" fill="#FAF8FF" />
             <rect x="-26" y="-22" width="52" height="38" rx="8" fill="var(--md-sys-color-primary-container)" />
-            <circle cx="12" cy="-9" r="6" fill="#FFB74D" />
-            <path d="M-26 14 L-9 -4 L4 9 L14 -3 L26 14 Z" fill="var(--md-sys-color-primary)" />
+            <g clipPath="url(#hero-cmp-target-clip)">
+              <circle cx="12" cy="-9" r="6" fill="#FFB74D" />
+              <path d="M-28 18 L-9 -4 L4 9 L14 -3 L28 18 Z" fill="var(--md-sys-color-primary)" />
+            </g>
           </g>
 
           {/* Expressive floating accents */}
@@ -75,11 +97,11 @@ export function ScanHeroArt({ compare }: ScanHeroArtProps) {
 
         {/* Bold center comparison bridge linking Library <-> Target */}
         <g className="hero-bridge-group">
-          <rect x="148" y="102" width="76" height="26" rx="13" fill="var(--md-sys-color-primary)" />
+          <rect x="148" y="98" width="76" height="34" rx="17" fill="var(--md-sys-color-primary)" />
           <path
-            d="M170 111 H200 M194 106 L200 111 L194 116 M202 119 H172 M178 114 L172 119 L178 124"
+            d="M170 108 H202 M196.5 104 L202 108 L196.5 112 M202 122 H170 M175.5 118 L170 122 L175.5 126"
             stroke="var(--md-sys-color-on-primary)"
-            strokeWidth="3.2"
+            strokeWidth="2.6"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -111,6 +133,12 @@ export function ScanHeroArt({ compare }: ScanHeroArtProps) {
       <defs>
         <clipPath id="hero-dup-blob-clip">
           <path d={DUP_BLOB_PATH} />
+        </clipPath>
+        <clipPath id="hero-img-back-clip">
+          <rect x="-32" y="-26" width="64" height="48" rx="9" />
+        </clipPath>
+        <clipPath id="hero-img-front-clip">
+          <rect x="-45" y="-37" width="90" height="64" rx="11" />
         </clipPath>
       </defs>
 
@@ -144,8 +172,10 @@ export function ScanHeroArt({ compare }: ScanHeroArtProps) {
             fill="var(--hero-blob-bg)"
             fillOpacity="0.6"
           />
-          <circle cx="12" cy="-10" r="6.5" fill="var(--hero-back-peak)" />
-          <path d="M-32 20 L-10 -2 L6 12 L18 -4 L32 20 Z" fill="var(--hero-back-peak)" />
+          <g clipPath="url(#hero-img-back-clip)">
+            <circle cx="12" cy="-10" r="6.5" fill="var(--hero-back-peak)" />
+            <path d="M-34 24 L-10 -2 L6 12 L18 -4 L34 24 Z" fill="var(--hero-back-peak)" />
+          </g>
         </g>
 
         {/* Prominent crisp kept original breaking boldly above the blob edge */}
@@ -159,8 +189,10 @@ export function ScanHeroArt({ compare }: ScanHeroArtProps) {
             rx="11"
             fill="var(--md-sys-color-primary-container)"
           />
-          <circle cx="22" cy="-15" r="10.5" fill="#FFB74D" />
-          <path d="M-45 26 L-16 -6 L6 15 L24 -8 L45 26 Z" fill="var(--md-sys-color-primary)" />
+          <g clipPath="url(#hero-img-front-clip)">
+            <circle cx="22" cy="-15" r="10.5" fill="#FFB74D" />
+            <path d="M-47 29 L-16 -6 L6 15 L24 -8 L47 29 Z" fill="var(--md-sys-color-primary)" />
+          </g>
         </g>
 
         {/* Wide-spread geometric counterweights */}
