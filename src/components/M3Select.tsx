@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { pushBackHandler } from "../backStack.ts";
 import { CheckIcon, ChevronDownIcon } from "./Icons.tsx";
+import { Modal } from "./Modal.tsx";
 
 export type SelectOption<T extends string | number> = {
   value: T;
@@ -47,8 +48,10 @@ export function M3Select<T extends string | number>({
     return () => mq.removeEventListener("change", listener);
   }, []);
 
+  // Desktop popover handles Back, Escape, and outside clicks directly.
+  // Mobile uses <Modal> (native <dialog>.showModal() Top Layer), which handles all three.
   useEffect(() => {
-    if (!open) return;
+    if (!open || isMobile) return;
 
     const popBack = pushBackHandler(() => {
       setOpen(false);
@@ -71,9 +74,7 @@ export function M3Select<T extends string | number>({
     };
 
     window.addEventListener("keydown", onKeyDown, true);
-    if (!isMobile) {
-      window.addEventListener("pointerdown", onPointerDown, true);
-    }
+    window.addEventListener("pointerdown", onPointerDown, true);
 
     return () => {
       popBack();
@@ -114,6 +115,9 @@ export function M3Select<T extends string | number>({
     triggerRef.current?.focus();
   };
 
+  // On desktop, portal inside any enclosing <dialog> so the popover stays in the Top Layer.
+  const desktopPortalTarget = triggerRef.current?.closest("dialog") ?? document.body;
+
   return (
     <>
       <button
@@ -131,47 +135,36 @@ export function M3Select<T extends string | number>({
         <ChevronDownIcon className="m3-select-chevron" />
       </button>
 
-      {open &&
-        isMobile &&
-        createPortal(
-          <div
-            className="m3-select-scrim"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setOpen(false);
-            }}
-          >
-            <div
-              ref={menuRef}
-              className="m3-select-sheet"
-              role="listbox"
-              aria-label={ariaLabel}
-            >
-              <div className="m3-select-sheet-title">{ariaLabel}</div>
-              <div className="m3-select-sheet-list">
-                {options.map((opt) => {
-                  const active = opt.value === value;
-                  return (
-                    <button
-                      key={String(opt.value)}
-                      type="button"
-                      role="option"
-                      aria-selected={active}
-                      disabled={opt.disabled}
-                      className={`m3-menu-item ${active ? "is-selected" : ""}`}
-                      onClick={() => handleSelect(opt.value)}
-                    >
-                      <span className="m3-menu-check">
-                        {active && <CheckIcon className="icon-16" />}
-                      </span>
-                      <span className="m3-menu-label">{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      {open && isMobile && (
+        <Modal
+          ariaLabel={ariaLabel}
+          className="m3-select-dialog"
+          onClose={() => setOpen(false)}
+        >
+          <div className="m3-select-sheet-title">{ariaLabel}</div>
+          <div className="m3-select-sheet-list" role="listbox" aria-label={ariaLabel}>
+            {options.map((opt) => {
+              const active = opt.value === value;
+              return (
+                <button
+                  key={String(opt.value)}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  disabled={opt.disabled}
+                  className={`m3-menu-item ${active ? "is-selected" : ""}`}
+                  onClick={() => handleSelect(opt.value)}
+                >
+                  <span className="m3-menu-check">
+                    {active && <CheckIcon className="icon-16" />}
+                  </span>
+                  <span className="m3-menu-label">{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
 
       {open &&
         !isMobile &&
@@ -208,7 +201,7 @@ export function M3Select<T extends string | number>({
               );
             })}
           </div>,
-          document.body
+          desktopPortalTarget
         )}
     </>
   );

@@ -86,7 +86,7 @@ impl DecodedImage {
         blake3::hash(&self.data)
     }
 
-    /// Encode the first frame as a bounded PNG data URL for previewing.
+    /// Encode the first frame as a bounded PNG data URL preserving aspect ratio.
     pub fn first_frame_thumbnail(&self, max_w: u32, max_h: u32) -> Result<String> {
         ensure!(self.frame_count > 0, "Empty image");
         let byte_len = (self.width as usize)
@@ -106,6 +106,30 @@ impl DecodedImage {
         let mut png_bytes = Cursor::new(Vec::new());
         DynamicImage::ImageRgba8(buffer)
             .thumbnail(max_w, max_h)
+            .write_to(&mut png_bytes, ImageFormat::Png)?;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(png_bytes.into_inner());
+        Ok(format!("data:image/png;base64,{encoded}"))
+    }
+
+    /// Encode the first frame as a geometrically centered square PNG thumbnail.
+    pub fn first_frame_square_thumbnail(&self, size: u32) -> Result<String> {
+        ensure!(self.frame_count > 0, "Empty image");
+        let byte_len = (self.width as usize)
+            .checked_mul(self.height as usize)
+            .and_then(|px| px.checked_mul(8))
+            .ok_or_else(|| anyhow!("Thumbnail dimensions overflow"))?;
+        ensure!(self.data.len() >= 8 + byte_len, "Corrupt frame buffer");
+
+        let rgba8: Vec<u8> = self.data[8..8 + byte_len]
+            .chunks_exact(2)
+            .map(|pair| pair[1])
+            .collect();
+        let buffer = image::RgbaImage::from_raw(self.width, self.height, rgba8)
+            .ok_or_else(|| anyhow!("Failed to construct thumbnail image"))?;
+
+        let mut png_bytes = Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(buffer)
+            .resize_to_fill(size, size, image::imageops::FilterType::Triangle)
             .write_to(&mut png_bytes, ImageFormat::Png)?;
         let encoded = base64::engine::general_purpose::STANDARD.encode(png_bytes.into_inner());
         Ok(format!("data:image/png;base64,{encoded}"))

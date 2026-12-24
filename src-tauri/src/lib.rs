@@ -213,7 +213,7 @@ async fn get_thumbnail(id: usize) -> Result<String, String> {
                 .ok_or_else(|| "Unknown image".to_string())?
         };
         decode_image(&path)
-            .and_then(|img| img.first_frame_thumbnail(128, 128))
+            .and_then(|img| img.first_frame_square_thumbnail(160))
             .map_err(|e| e.to_string())
     })
     .await
