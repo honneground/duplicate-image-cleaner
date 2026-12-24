@@ -31,7 +31,7 @@ export type PlatformInfo = {
 };
 
 export const DEFAULT_PLATFORM_INFO: PlatformInfo = {
-  version: "0.3.8",
+  version: "0.4.0",
   os: "windows",
   is_mobile: false,
   supports_trash: true,

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   CheckIcon,
   CloseIcon,
+  ExternalLinkIcon,
   FolderOpenIcon,
   SearchIcon,
   TrashIcon,
@@ -14,16 +15,19 @@ import { M3Select } from "./M3Select.tsx";
 import { Modal } from "./Modal.tsx";
 import { formatKeepRuleSummary, toggle, type KeepRuleConfig, type Photo } from "../rules.ts";
 import { formatBytes, formatDate, formatPath, formatWrappablePath, splitPathDisplay } from "../types.ts";
+import { getWebThumbnail } from "../webEngine.ts";
 
 const thumbCache = new Map<number, string>();
 
 function GroupThumb({
   photoId,
   alt,
+  isWeb,
   onClick,
 }: {
   photoId: number;
   alt: string;
+  isWeb: boolean;
   onClick: () => void;
 }) {
   const [src, setSrc] = useState<string>(() => thumbCache.get(photoId) ?? "");
@@ -57,9 +61,12 @@ function GroupThumb({
       setSrc(cached);
       return;
     }
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    if (!isWeb && (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window))) return;
     let alive = true;
-    invoke<string>("get_thumbnail", { id: photoId })
+    const loader = isWeb
+      ? getWebThumbnail(photoId)
+      : invoke<string>("get_thumbnail", { id: photoId });
+    loader
       .then((url) => {
         if (url) thumbCache.set(photoId, url);
         if (alive && url) setSrc(url);
@@ -70,7 +77,7 @@ function GroupThumb({
     return () => {
       alive = false;
     };
-  }, [visible, photoId]);
+  }, [visible, photoId, isWeb]);
 
   return (
     <button
@@ -92,6 +99,8 @@ function GroupThumb({
 type ResultsViewProps = {
   groups: Photo[][];
   compare: boolean;
+  isWeb?: boolean;
+  readOnly?: boolean;
   supportsOpenFolder: boolean;
   search: string;
   sort: number;
@@ -108,11 +117,14 @@ type ResultsViewProps = {
   onSelectPhoto: (photo: Photo) => void;
   onOpenFolder: (path: string) => void;
   onReviewChanges: () => void;
+  onGetApp?: () => void;
 };
 
 export function ResultsView({
   groups,
   compare,
+  isWeb = false,
+  readOnly = false,
   supportsOpenFolder,
   search,
   sort,
@@ -129,6 +141,7 @@ export function ResultsView({
   onSelectPhoto,
   onOpenFolder,
   onReviewChanges,
+  onGetApp,
 }: ResultsViewProps) {
   const [isCompact, setIsCompact] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(max-width: 760px)").matches : false
@@ -311,6 +324,7 @@ export function ResultsView({
                   <GroupThumb
                     photoId={group[0].id}
                     alt={group[0].name}
+                    isWeb={isWeb}
                     onClick={() => {
                       onSelectPhoto(group[0]);
                       if (isCompact) setSheetOpen(true);
@@ -443,10 +457,17 @@ export function ResultsView({
             {checked.size} selected · {formatBytes(totalBytes)}
             {query ? " (all groups)" : ""}
           </span>
-          <button type="button" className="m3-fab" onClick={onReviewChanges}>
-            <TrashIcon className="btn-glyph" />
-            Remove {checked.size}
-          </button>
+          {readOnly && onGetApp ? (
+            <button type="button" className="m3-fab" onClick={onGetApp}>
+              <ExternalLinkIcon className="btn-glyph" />
+              Get the app to clean
+            </button>
+          ) : (
+            <button type="button" className="m3-fab" onClick={onReviewChanges}>
+              <TrashIcon className="btn-glyph" />
+              Remove {checked.size}
+            </button>
+          )}
         </div>
       )}
     </div>

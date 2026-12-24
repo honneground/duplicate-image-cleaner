@@ -107,6 +107,8 @@ export function applyMaterialTheme(seedHex: string, mode: ThemeMode): AppliedThe
   const textHex = hexFromArgb(colors.onSurface().getArgb(scheme));
   root.dataset.theme = isDark ? "dark" : "light";
   root.style.colorScheme = isDark ? "dark" : "light";
+  const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.content = frameBgHex;
   setAndroidSystemBarsTheme(surfaceHex, isDark);
   return { isDark, frameBgHex, textHex };
 }

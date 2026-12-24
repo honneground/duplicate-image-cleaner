@@ -13,7 +13,9 @@ import { checkForUpdates, RELEASES_URL, REPO_URL, type UpdateCheckResult } from 
 type SettingsViewProps = {
   appVersion: string;
   os: string;
+  isWeb?: boolean;
   canSelfInstall: boolean;
+  canInstallPwa?: boolean;
   settings: AppSettings;
   isDark: boolean;
   isAndroidScoped: boolean;
@@ -24,12 +26,15 @@ type SettingsViewProps = {
   onPickDestination: () => void;
   onOpenUrl: (url: string) => void;
   onInstallSelf: () => Promise<string>;
+  onInstallPwa?: () => Promise<void>;
 };
 
 export function SettingsView({
   appVersion,
   os,
+  isWeb = false,
   canSelfInstall,
+  canInstallPwa = false,
   settings,
   isDark,
   isAndroidScoped,
@@ -40,6 +45,7 @@ export function SettingsView({
   onPickDestination,
   onOpenUrl,
   onInstallSelf,
+  onInstallPwa,
 }: SettingsViewProps) {
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -155,7 +161,9 @@ export function SettingsView({
               <span className="setting-title">Scan mode</span>
               <span className="setting-sub is-wrap">
                 {settings.scanMode === "fast"
-                  ? "Exact file · Matches identical bytes via file size and BLAKE3"
+                  ? isWeb
+                    ? "Exact file · Matches identical bytes via file size and SHA-256"
+                    : "Exact file · Matches identical bytes via file size and BLAKE3"
                   : "Exact pixels · Matches identical images across formats and metadata"}
               </span>
             </div>
@@ -231,8 +239,8 @@ export function SettingsView({
           {(() => {
             const actionOptions = [
               ...(supportsTrash ? [{ label: "Trash", value: "trash" }] : []),
-              { label: "Delete", value: "permanent" },
               ...(supportsFolderMove ? [{ label: "Folder", value: "folder" }] : []),
+              { label: "Delete", value: "permanent" },
             ];
             const effectiveMode = actionOptions.some((o) => o.value === settings.defaultCleanupMode)
               ? settings.defaultCleanupMode
@@ -248,7 +256,9 @@ export function SettingsView({
                     options={actionOptions}
                   />
                 ) : (
-                  <span className="muted-sm">Delete permanently</span>
+                  <span className="muted-sm">
+                    {isWeb ? "Read-only in this browser" : "Delete permanently"}
+                  </span>
                 )}
               </div>
             );
@@ -270,7 +280,9 @@ export function SettingsView({
             </div>
           )}
 
-          {supportsFolderMove && settings.defaultCleanupMode === "folder" && (() => {
+          {supportsFolderMove &&
+            (settings.defaultCleanupMode === "folder" ||
+              (!supportsTrash && settings.defaultCleanupMode === "trash")) && (() => {
             const usingSaf = isAndroidScoped && settings.androidUseSafMove;
             const currentLabel = usingSaf
               ? settings.androidSafTreeLabel || "No folder selected"
@@ -347,6 +359,24 @@ export function SettingsView({
               >
                 <ExternalLinkIcon className="btn-glyph" />
                 Open Releases
+              </button>
+            </div>
+          )}
+
+          {canInstallPwa && onInstallPwa && (
+            <div className="setting-row is-wrap">
+              <div className="setting-copy">
+                <span className="setting-title">Install web app</span>
+                <span className="setting-sub is-wrap">
+                  Add Duplicate Image Cleaner to your apps for offline use
+                </span>
+              </div>
+              <button
+                type="button"
+                className="m3-btn m3-btn-outlined"
+                onClick={() => void onInstallPwa()}
+              >
+                Install
               </button>
             </div>
           )}

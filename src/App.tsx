@@ -37,6 +37,19 @@ import {
 } from "./androidBridge.ts";
 import { pushBackHandler } from "./backStack.ts";
 import { applyMaterialTheme, resolveIsDark } from "./theme.ts";
+import { RELEASES_URL } from "./updates.ts";
+import {
+  addDroppedWebHandles,
+  clearWebSession,
+  getWebCapabilities,
+  getWebPreview,
+  isTauriRuntime,
+  pickWebDestinationFolder,
+  pickWebFolder,
+  removeWebRoot,
+  runWebCleanup,
+  scanWebFolders,
+} from "./webEngine.ts";
 import {
   DEFAULT_PLATFORM_INFO,
   formatBytes,
@@ -66,8 +79,22 @@ function normalizeFolderKey(path: string): string {
   return path.replace(/\\/g, "/").replace(/\/+$/, "");
 }
 
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+};
+
 export function App() {
-  const [platform, setPlatform] = useState<PlatformInfo>(DEFAULT_PLATFORM_INFO);
+  const isWeb = !isTauriRuntime();
+  const webCaps = useMemo(() => (isWeb ? getWebCapabilities() : null), [isWeb]);
+  const webReadOnly = Boolean(isWeb && webCaps?.readOnly);
+  const webCancelledRef = useRef(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+
+  const [platform, setPlatform] = useState<PlatformInfo>(() =>
+    isWeb && webCaps ? webCaps.platformInfo(DEFAULT_PLATFORM_INFO.version) : DEFAULT_PLATFORM_INFO
+  );
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [isDark, setIsDark] = useState(() => resolveIsDark(loadSettings().themeMode));
   const [nav, setNav] = useState<NavDestination>("scan");
@@ -143,11 +170,26 @@ export function App() {
   }, [nav]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    if (!isWeb || webCaps?.isMobileBrowser || typeof window === "undefined") return;
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => setDeferredInstallPrompt(null);
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, [isWeb, webCaps?.isMobileBrowser]);
+
+  useEffect(() => {
+    if (isWeb || typeof window === "undefined") return;
     invoke<PlatformInfo>("get_platform_info")
       .then(setPlatform)
       .catch(() => {});
-  }, []);
+  }, [isWeb]);
 
   // Apply official Material 3 Expressive 2025 HCT palette, sync native title bar, and track system scheme.
   useEffect(() => {
@@ -182,20 +224,23 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!busy) return;
+    if (!busy || isWeb) return;
     const timer = window.setInterval(() => {
       invoke<ProgressSnapshot>("get_progress")
         .then(setProgress)
         .catch(() => {});
     }, 180);
     return () => window.clearInterval(timer);
-  }, [busy]);
+  }, [busy, isWeb]);
 
   useEffect(() => {
     setPreview("");
     if (!activePhoto) return;
     let alive = true;
-    invoke<string>("get_preview", { id: activePhoto.id })
+    const loader = isWeb
+      ? getWebPreview(activePhoto.id)
+      : invoke<string>("get_preview", { id: activePhoto.id });
+    loader
       .then((url) => {
         if (alive) setPreview(url);
       })
@@ -205,7 +250,7 @@ export function App() {
     return () => {
       alive = false;
     };
-  }, [activePhoto]);
+  }, [activePhoto, isWeb]);
 
   useEffect(() => {
     if (!groups) return;
@@ -243,6 +288,15 @@ export function App() {
     onSelect: (path: string) => void,
     options?: Omit<BrowserRequest, "title" | "onSelect">
   ): Promise<void> {
+    if (isWeb) {
+      try {
+        const selected = await pickWebFolder();
+        if (selected) onSelect(selected);
+      } catch (err) {
+        showNotice(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     if (platform.supports_native_picker && "__TAURI_INTERNALS__" in window) {
       try {
         const selected = await openDialog({ directory: true, multiple: false, title });
@@ -264,6 +318,15 @@ export function App() {
       safLabel: string | null;
     }) => void
   ): Promise<void> {
+    if (isWeb) {
+      try {
+        const folder = await pickWebDestinationFolder();
+        if (folder) onPicked({ path: folder, safUri: null, safLabel: null });
+      } catch (err) {
+        showNotice(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     if (isAndroidScoped && settings.androidUseSafMove) {
       const res = await pickAndroidSafFolder();
       if (!res.cancelled && res.uri) {
@@ -346,12 +409,13 @@ export function App() {
   }
 
   async function handleScan() {
-    if (platform.is_mobile && !storageGranted) {
+    if (!isWeb && platform.is_mobile && !storageGranted) {
       showNotice("Grant Photos access first to scan images");
       requestStorageAccess();
       return;
     }
     setBusy(true);
+    webCancelledRef.current = false;
     setProgress({ phase: "Finding images", done: 0, total: 0 });
     try {
       const options = {
@@ -360,7 +424,9 @@ export function App() {
         mode: settings.scanMode,
         include_hidden: settings.includeHidden,
       };
-      const report = await invoke<ScanReport>("start_scan", { roots, options });
+      const report = isWeb
+        ? await scanWebFolders(roots, options, setProgress, () => webCancelledRef.current)
+        : await invoke<ScanReport>("start_scan", { roots, options });
       setErrors(report.errors);
       const sorted = report.groups.map((g) => [...g].sort(byName));
       const initialRule: KeepRuleConfig = compare
@@ -421,6 +487,41 @@ export function App() {
     const chosenPaths = selectedList.map((item) => item.path);
     setConfirmState(null);
     setBusy(true);
+
+    if (isWeb) {
+      webCancelledRef.current = false;
+      setProgress({ phase: "Removing duplicates", done: 0, total: checked.size });
+      try {
+        const action =
+          selectedMode === "folder" && chosenFolder
+            ? { kind: "folder" as const, path: chosenFolder }
+            : { kind: "permanent" as const };
+        const report = await runWebCleanup(
+          [...checked],
+          action,
+          pruneEmpty,
+          setProgress,
+          () => webCancelledRef.current
+        );
+        setErrors(report.errors);
+        setGroups(null);
+        setActivePhoto(undefined);
+        setChecked(new Set());
+        setHistory([]);
+        setNav("scan");
+        const verb = selectedMode === "folder" ? "Moved" : "Deleted";
+        showNotice(
+          `${verb}: ${report.count} ${report.count === 1 ? "file" : "files"}${
+            report.errors.length ? ` · ${report.errors.length} skipped` : ""
+          }`
+        );
+      } catch (err) {
+        showNotice(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
 
     // Android 11+ (Scoped Storage): Trash/Delete via MediaStore, Folder via MediaStore RELATIVE_PATH (default) or SAF (opt-in).
     if (isAndroidScoped && hasAndroidMediaCleanup()) {
@@ -622,11 +723,20 @@ export function App() {
     if (mode === "folder" && effectiveSupportsFolderMove) return "folder";
     if (mode === "permanent") return "permanent";
     if (effectiveSupportsTrash) return "trash";
-    if (effectiveSupportsFolderMove && (settings.defaultDestination || settings.androidSafTreeUri)) {
-      return "folder";
-    }
+    if (effectiveSupportsFolderMove) return "folder";
     return "permanent";
   };
+
+  const webBanner =
+    isWeb && webReadOnly
+      ? {
+          message: webCaps?.isMobileBrowser
+            ? "Mobile browsers cannot modify your photo library. Install the native app for full cleanup."
+            : "This browser only supports read-only scanning. Use Chrome/Edge or the native app to clean duplicates.",
+          actionLabel: "Get the app",
+          onAction: () => void handleOpenUrl(RELEASES_URL),
+        }
+      : null;
 
   return (
     <div className="app-frame">
@@ -645,14 +755,25 @@ export function App() {
               roots={roots}
               compare={compare}
               isMobile={platform.is_mobile}
+              isWeb={isWeb}
+              supportsWebDrop={Boolean(webCaps?.supportsFileSystemAccess)}
+              webBanner={webBanner}
               storageGranted={storageGranted}
               busy={busy}
               onModeChange={setCompare}
               onAddPicker={addViaPicker}
               onAddPaths={(paths) => addRootPaths(paths, false)}
+              onAddDroppedItems={(items, protect) => {
+                void addDroppedWebHandles(items).then((keys) => {
+                  if (keys.length > 0) addRootPaths(keys, protect);
+                });
+              }}
               onReorder={reorderRoot}
               onToggleProtected={toggleRootProtected}
-              onRemove={(path) => setRoots((prev) => prev.filter((r) => r.path !== path))}
+              onRemove={(path) => {
+                if (isWeb) removeWebRoot(path);
+                setRoots((prev) => prev.filter((r) => r.path !== path));
+              }}
               onRequestStorageAccess={requestStorageAccess}
               onStartScan={handleScan}
             />
@@ -662,6 +783,8 @@ export function App() {
             <ResultsView
               groups={groups}
               compare={compare}
+              isWeb={isWeb}
+              readOnly={webReadOnly}
               supportsOpenFolder={platform.supports_open_folder}
               search={search}
               sort={sort}
@@ -677,6 +800,7 @@ export function App() {
               onSelectionChange={updateSelection}
               onSelectPhoto={setActivePhoto}
               onOpenFolder={handleOpenFolder}
+              onGetApp={() => void handleOpenUrl(RELEASES_URL)}
               onReviewChanges={() => {
                 setPruneEmpty(settings.defaultPruneEmpty);
                 setConfirmState({
@@ -705,7 +829,9 @@ export function App() {
             <SettingsView
               appVersion={platform.version}
               os={platform.os}
+              isWeb={isWeb}
               canSelfInstall={platform.can_self_install}
+              canInstallPwa={Boolean(isWeb && deferredInstallPrompt)}
               settings={settings}
               isDark={isDark}
               isAndroidScoped={isAndroidScoped}
@@ -714,6 +840,15 @@ export function App() {
               supportsPruneEmpty={effectiveSupportsPruneEmpty}
               onChange={setSettings}
               onOpenUrl={handleOpenUrl}
+              onInstallPwa={async () => {
+                if (!deferredInstallPrompt) return;
+                await deferredInstallPrompt.prompt();
+                const choice = await deferredInstallPrompt.userChoice;
+                if (choice.outcome === "accepted") {
+                  setDeferredInstallPrompt(null);
+                  showNotice("Web app installed");
+                }
+              }}
               onInstallSelf={async () => {
                 const location = await invoke<string>("install_self");
                 setPlatform((prev) => ({ ...prev, can_self_install: false }));
@@ -755,7 +890,14 @@ export function App() {
             <button
               type="button"
               className="m3-btn m3-btn-tonal"
-              onClick={() => invoke("cancel_operation").catch(() => {})}
+              onClick={() => {
+                if (isWeb) {
+                  webCancelledRef.current = true;
+                  clearWebSession();
+                } else {
+                  invoke("cancel_operation").catch(() => {});
+                }
+              }}
             >
               Cancel
             </button>
@@ -788,8 +930,8 @@ export function App() {
           {(() => {
             const actionOptions = [
               ...(effectiveSupportsTrash ? [{ label: "Trash", value: "trash" }] : []),
-              { label: "Delete", value: "permanent" },
               ...(effectiveSupportsFolderMove ? [{ label: "Folder", value: "folder" }] : []),
+              { label: "Delete", value: "permanent" },
             ];
             return (
               <div className="dialog-option">

@@ -16,6 +16,13 @@ Prebuilt binaries are available on the [Releases](https://github.com/honneground
 > xattr -cr "/Applications/Duplicate Image Cleaner.app"
 > ```
 
+## Web / PWA
+
+Try or install the offline-ready Progressive Web App directly from [GitHub Pages](https://honneground.github.io/duplicate-image-cleaner/):
+
+- **Desktop Chrome / Edge / Brave**: Runs 100% locally in your browser with no SmartScreen or Gatekeeper prompts. Supports **Standard** (exact pixels) and **Fast** (file size + SHA-256) scanning, **Folder** quarantine moves (default safe action, since browsers do not expose the system Trash), and **Delete**.
+- **Firefox / Safari / Mobile browsers**: Read-only preview mode (PWA installation is disabled on mobile) with a direct link to the native installers above.
+
 ## Features
 
 - **Two scan modes**: **Standard** (*Exact pixels*) compares oriented RGBA16 decoded pixels across animation frames (normalizing fully transparent pixels, ignoring filenames, metadata, compression, and formats); **Fast** (*Exact file*) pre-buckets by file size, skips empty files, and matches identical bytes via streaming BLAKE3.

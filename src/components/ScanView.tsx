@@ -5,6 +5,7 @@ import {
   ChevronUpIcon,
   CloseIcon,
   DragHandleIcon,
+  ExternalLinkIcon,
   HelpIcon,
   PlayIcon,
   PlusIcon,
@@ -21,11 +22,15 @@ type ScanViewProps = {
   roots: RootFolder[];
   compare: boolean;
   isMobile: boolean;
+  isWeb?: boolean;
+  supportsWebDrop?: boolean;
+  webBanner?: { message: string; actionLabel: string; onAction: () => void } | null;
   storageGranted: boolean;
   busy: boolean;
   onModeChange: (compare: boolean) => void;
   onAddPicker: (protect: boolean) => void;
   onAddPaths: (paths: string[]) => void;
+  onAddDroppedItems?: (items: DataTransferItemList, protect: boolean) => void;
   onReorder: (from: number, to: number) => void;
   onToggleProtected: (path: string) => void;
   onRemove: (path: string) => void;
@@ -37,11 +42,15 @@ export function ScanView({
   roots,
   compare,
   isMobile,
+  isWeb = false,
+  supportsWebDrop = false,
+  webBanner = null,
   storageGranted,
   busy,
   onModeChange,
   onAddPicker,
   onAddPaths,
+  onAddDroppedItems,
   onReorder,
   onToggleProtected,
   onRemove,
@@ -123,7 +132,21 @@ export function ScanView({
         </div>
       </header>
 
-      {isMobile && !storageGranted && (
+      {webBanner && (
+        <div className="permission-banner web-guide-banner" role="note">
+          <p className="permission-copy">{webBanner.message}</p>
+          <button
+            type="button"
+            className="m3-btn m3-btn-filled"
+            onClick={webBanner.onAction}
+          >
+            <ExternalLinkIcon className="btn-glyph" />
+            {webBanner.actionLabel}
+          </button>
+        </div>
+      )}
+
+      {!isWeb && isMobile && !storageGranted && (
         <div className="permission-banner" role="alert">
           <p className="permission-copy">
             Photos access is needed to scan and clean duplicate images.
@@ -143,12 +166,42 @@ export function ScanView({
           dragging ? "is-dragging" : ""
         }`}
         aria-label="Folders to scan"
+        onDragOver={
+          isWeb && supportsWebDrop
+            ? (e) => {
+                e.preventDefault();
+                setDragging(true);
+              }
+            : undefined
+        }
+        onDragLeave={
+          isWeb && supportsWebDrop
+            ? (e) => {
+                if (e.currentTarget === e.target) setDragging(false);
+              }
+            : undefined
+        }
+        onDrop={
+          isWeb && supportsWebDrop && onAddDroppedItems
+            ? (e) => {
+                e.preventDefault();
+                setDragging(false);
+                if (e.dataTransfer?.items) {
+                  onAddDroppedItems(e.dataTransfer.items, false);
+                }
+              }
+            : undefined
+        }
       >
         {roots.length === 0 ? (
           <div className="drop-content">
             <ScanHeroArt key={compare ? "compare" : "dup"} compare={compare} />
             <h2 className="drop-title">
-              {compare ? "Compare folders" : isMobile ? "Choose folders" : "Drop folders here"}
+              {compare
+                ? "Compare folders"
+                : isMobile || (isWeb && !supportsWebDrop)
+                  ? "Choose folders"
+                  : "Drop folders here"}
             </h2>
             <div className="drop-actions">
               <button
