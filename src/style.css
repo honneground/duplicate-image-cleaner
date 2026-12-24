@@ -84,6 +84,43 @@ select {
   touch-action: manipulation;
 }
 
+/* Prevent accidental text selection on interactive controls and UI chrome */
+button,
+[role="button"],
+[role="switch"],
+[role="radio"],
+[role="option"],
+[role="tab"],
+label,
+.m3-btn,
+.m3-icon-btn,
+.m3-fab,
+.m3-switch,
+.seg-control,
+.m3-filter-chip,
+.m3-select-trigger,
+.m3-menu-item,
+.m3-tag,
+.swatch,
+.rule-level-badge,
+.view-title,
+.settings-heading,
+.setting-title,
+.dialog-title,
+.group-head,
+.section-label,
+.drop-title {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.is-reordering,
+body.is-reordering * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  cursor: grabbing !important;
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }
@@ -1252,12 +1289,14 @@ select {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding-right: 4px;
-  max-width: 780px;
+  margin: 0 -28px -24px;
+  padding: 0 28px 24px;
 }
 
 .settings-group {
   flex: 0 0 auto;
+  width: 100%;
+  max-width: 780px;
   border-radius: var(--md-sys-shape-corner-lg);
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container-low);
@@ -1865,9 +1904,8 @@ select {
   }
 
   .settings-scroll {
-    max-width: none;
-    padding-right: 0;
-    padding-bottom: 24px;
+    margin: 0 -16px -12px;
+    padding: 0 16px 24px;
     gap: 14px;
   }
 

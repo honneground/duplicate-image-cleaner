@@ -11,6 +11,7 @@ type ModalProps = {
 export function Modal({ children, onClose, ariaLabel, className }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
+  const pointerDownOnBackdrop = useRef(false);
   onCloseRef.current = onClose;
 
   useEffect(() => {
@@ -40,8 +41,14 @@ export function Modal({ children, onClose, ariaLabel, className }: ModalProps) {
         e.preventDefault();
         onClose();
       }}
+      onPointerDown={(e) => {
+        pointerDownOnBackdrop.current = e.target === ref.current;
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose();
+        if (pointerDownOnBackdrop.current && e.target === ref.current) {
+          onClose();
+        }
+        pointerDownOnBackdrop.current = false;
       }}
     >
       <div className="m3-dialog-body">{children}</div>
