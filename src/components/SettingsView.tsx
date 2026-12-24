@@ -298,6 +298,11 @@ export function SettingsView({
                   >
                     {currentLabel}
                   </span>
+                  {isWeb && !settings.defaultDestination && (
+                    <span className="setting-sub is-wrap">
+                      Pick a separate folder (e.g. Duplicates); remembered for future sessions
+                    </span>
+                  )}
                   {isAndroidScoped && !usingSaf && (
                     <span className="setting-sub is-wrap">Must be under Pictures/ or DCIM/</span>
                   )}

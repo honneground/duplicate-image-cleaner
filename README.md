@@ -16,11 +16,27 @@ Prebuilt binaries are available on the [Releases](https://github.com/honneground
 > xattr -cr "/Applications/Duplicate Image Cleaner.app"
 > ```
 
+### CLI install
+
+- **Windows (PowerShell)**:
+  ```powershell
+  irm https://honneground.github.io/duplicate-image-cleaner/install.ps1 | iex
+  ```
+  Installs the portable build per-user with a Start Menu shortcut and Uninstall entry (`$env:DIC_MODE = 'setup'` runs the NSIS installer instead).
+- **Linux**:
+  ```sh
+  curl -fsSL https://honneground.github.io/duplicate-image-cleaner/install.sh | sh
+  ```
+  Automatically picks `.deb` on Debian/Ubuntu (or force AppImage without root via `curl -fsSL https://honneground.github.io/duplicate-image-cleaner/install.sh | DIC_METHOD=appimage sh`).
+- **Linux manual install**:
+  - `.deb`: `sudo apt install ./duplicate-image-cleaner-*-linux-*.deb`
+  - `.AppImage`: `chmod +x duplicate-image-cleaner-*-linux-*.AppImage && ./duplicate-image-cleaner-*-linux-*.AppImage`
+
 ## Web / PWA
 
 Try or install the offline-ready Progressive Web App directly from [GitHub Pages](https://honneground.github.io/duplicate-image-cleaner/):
 
-- **Desktop Chrome / Edge / Brave**: Runs 100% locally in your browser with no SmartScreen or Gatekeeper prompts. Supports **Standard** (exact pixels) and **Fast** (file size + SHA-256) scanning, **Folder** quarantine moves (default safe action, since browsers do not expose the system Trash), and **Delete**.
+- **Desktop Chrome / Edge / Brave**: Runs 100% locally in your browser with no SmartScreen or Gatekeeper prompts. Supports **Standard** (exact pixels) and **Fast** (file size + SHA-256) scanning, **Folder** quarantine moves (default safe action, since browsers do not expose the system Trash), and **Delete**. Install it via the address bar icon or **Settings → About → Install web app**; your chosen quarantine folder is remembered across sessions.
 - **Firefox / Safari / Mobile browsers**: Read-only preview mode (PWA installation is disabled on mobile) with a direct link to the native installers above.
 
 ## Features

@@ -6,6 +6,8 @@ interface WebFileSystemHandle {
   readonly kind: "file" | "directory";
   readonly name: string;
   isSameEntry(other: WebFileSystemHandle): Promise<boolean>;
+  queryPermission?(descriptor?: { mode?: "read" | "readwrite" }): Promise<"granted" | "denied" | "prompt">;
+  requestPermission?(descriptor?: { mode?: "read" | "readwrite" }): Promise<"granted" | "denied" | "prompt">;
 }
 
 interface WebFileSystemWritableStream {
@@ -29,11 +31,25 @@ interface WebFileSystemDirectoryHandle extends WebFileSystemHandle {
     options?: { create?: boolean }
   ): Promise<WebFileSystemDirectoryHandle>;
   removeEntry(name: string, options?: { recursive?: boolean }): Promise<void>;
+  resolve?(possibleDescendant: WebFileSystemHandle): Promise<string[] | null>;
 }
 
-type ShowDirectoryPickerFn = (options?: {
+type ShowDirectoryPickerOptions = {
+  id?: string;
   mode?: "read" | "readwrite";
-}) => Promise<WebFileSystemDirectoryHandle>;
+  startIn?:
+    | "desktop"
+    | "documents"
+    | "downloads"
+    | "music"
+    | "pictures"
+    | "videos"
+    | WebFileSystemHandle;
+};
+
+type ShowDirectoryPickerFn = (
+  options?: ShowDirectoryPickerOptions
+) => Promise<WebFileSystemDirectoryHandle>;
 
 export type WebCapabilities = {
   isMobileBrowser: boolean;
@@ -200,13 +216,135 @@ function pickReadOnlyFiles(isMobileBrowser: boolean): Promise<{ key: string; fil
   });
 }
 
+const DB_NAME = "duplicate-image-cleaner-web";
+const STORE_NAME = "handles";
+const QUARANTINE_KEY = "quarantine";
+
+type StoredHandleRecord = {
+  key: string;
+  handle: WebFileSystemDirectoryHandle;
+};
+
+function openHandleDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("Failed to open IndexedDB"));
+  });
+}
+
+async function saveWebDestination(
+  key: string,
+  handle: WebFileSystemDirectoryHandle
+): Promise<void> {
+  try {
+    const db = await openHandleDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        const record: StoredHandleRecord = { key, handle };
+        store.put(record, QUARANTINE_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error("Failed to store handle"));
+        tx.onabort = () => reject(tx.error ?? new Error("Handle store aborted"));
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    // Gracefully ignore private-mode restrictions or non-cloneable test handles.
+  }
+}
+
+export async function loadSavedWebDestination(): Promise<string | null> {
+  try {
+    const db = await openHandleDb();
+    try {
+      const record = await new Promise<StoredHandleRecord | undefined>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.get(QUARANTINE_KEY);
+        req.onsuccess = () => resolve(req.result as StoredHandleRecord | undefined);
+        req.onerror = () => reject(req.error ?? new Error("Failed to read stored handle"));
+      });
+      if (record && record.handle && record.handle.kind === "directory" && record.key) {
+        destHandles.set(record.key, record.handle);
+        return record.key;
+      }
+      return null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function clearSavedWebDestination(): Promise<void> {
+  destHandles.clear();
+  try {
+    const db = await openHandleDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        store.delete(QUARANTINE_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error("Failed to clear handle"));
+        tx.onabort = () => reject(tx.error ?? new Error("Handle clear aborted"));
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    // Ignore storage cleanup failures.
+  }
+}
+
+async function ensureReadWritePermission(handle: WebFileSystemDirectoryHandle): Promise<boolean> {
+  if (typeof handle.queryPermission !== "function") return true;
+  try {
+    const current = await handle.queryPermission({ mode: "readwrite" });
+    if (current === "granted") return true;
+    if (typeof handle.requestPermission !== "function") return false;
+    return (await handle.requestPermission({ mode: "readwrite" })) === "granted";
+  } catch {
+    return false;
+  }
+}
+
+async function callDirectoryPicker(
+  id: string,
+  startIn: "pictures" = "pictures"
+): Promise<WebFileSystemDirectoryHandle> {
+  const picker = (window as unknown as { showDirectoryPicker: ShowDirectoryPickerFn })
+    .showDirectoryPicker;
+  try {
+    return await picker({ id, mode: "readwrite", startIn });
+  } catch (err) {
+    if (err instanceof TypeError) {
+      return await picker({ mode: "readwrite" });
+    }
+    throw err;
+  }
+}
+
 export async function pickWebFolder(): Promise<string | null> {
   const caps = getWebCapabilities();
   if (caps.supportsFileSystemAccess) {
-    const picker = (window as unknown as { showDirectoryPicker: ShowDirectoryPickerFn })
-      .showDirectoryPicker;
     try {
-      const handle = await picker({ mode: "readwrite" });
+      const handle = await callDirectoryPicker("dic-scan", "pictures");
       return await registerDirectoryHandle(handle);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return null;
@@ -220,19 +358,21 @@ export async function pickWebFolder(): Promise<string | null> {
 export async function pickWebDestinationFolder(): Promise<string | null> {
   const caps = getWebCapabilities();
   if (!caps.supportsFileSystemAccess) return null;
-  const picker = (window as unknown as { showDirectoryPicker: ShowDirectoryPickerFn })
-    .showDirectoryPicker;
   try {
-    const handle = await picker({ mode: "readwrite" });
+    const handle = await callDirectoryPicker("dic-quarantine", "pictures");
     for (const [key, existing] of destHandles.entries()) {
       try {
-        if (await existing.isSameEntry(handle)) return key;
+        if (await existing.isSameEntry(handle)) {
+          await saveWebDestination(key, handle);
+          return key;
+        }
       } catch {
         // Ignore stale handle.
       }
     }
     const key = makeUniqueKey(handle.name || "Duplicates", destHandles.keys());
     destHandles.set(key, handle);
+    await saveWebDestination(key, handle);
     return key;
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") return null;
@@ -767,14 +907,28 @@ export async function runWebCleanup(
   let destHandle: WebFileSystemDirectoryHandle | null = null;
   if (action.kind === "folder") {
     destHandle = destHandles.get(action.path) ?? null;
+    if (!destHandle) {
+      const restoredKey = await loadSavedWebDestination();
+      if (restoredKey) {
+        destHandle = destHandles.get(action.path) ?? destHandles.get(restoredKey) ?? null;
+      }
+    }
     if (!destHandle) throw new Error("Choose a destination folder first");
+    if (!(await ensureReadWritePermission(destHandle))) {
+      throw new Error("Write permission denied for destination folder");
+    }
     for (const rootHandle of currentSession.rootHandles.values()) {
       try {
-        if (await rootHandle.isSameEntry(destHandle)) {
-          throw new Error("Choose a folder separate from all scan folders");
+        const same = await rootHandle.isSameEntry(destHandle);
+        const inside =
+          typeof rootHandle.resolve === "function"
+            ? (await rootHandle.resolve(destHandle)) !== null
+            : false;
+        if (same || inside) {
+          throw new Error("Choose a folder outside your scan folders");
         }
       } catch (err) {
-        if (err instanceof Error && err.message.includes("separate")) throw err;
+        if (err instanceof Error && err.message.includes("outside your scan folders")) throw err;
       }
     }
   }

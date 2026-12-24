@@ -40,10 +40,12 @@ import { applyMaterialTheme, resolveIsDark } from "./theme.ts";
 import { RELEASES_URL } from "./updates.ts";
 import {
   addDroppedWebHandles,
+  clearSavedWebDestination,
   clearWebSession,
   getWebCapabilities,
   getWebPreview,
   isTauriRuntime,
+  loadSavedWebDestination,
   pickWebDestinationFolder,
   pickWebFolder,
   removeWebRoot,
@@ -190,6 +192,22 @@ export function App() {
       .then(setPlatform)
       .catch(() => {});
   }, [isWeb]);
+
+  useEffect(() => {
+    if (!isWeb || !webCaps?.supportsFileSystemAccess) return;
+    let alive = true;
+    void loadSavedWebDestination().then((savedKey) => {
+      if (!alive) return;
+      setSettings((prev) =>
+        prev.defaultDestination === savedKey
+          ? prev
+          : { ...prev, defaultDestination: savedKey }
+      );
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isWeb, webCaps?.supportsFileSystemAccess]);
 
   // Apply official Material 3 Expressive 2025 HCT palette, sync native title bar, and track system scheme.
   useEffect(() => {
@@ -838,7 +856,12 @@ export function App() {
               supportsTrash={effectiveSupportsTrash}
               supportsFolderMove={effectiveSupportsFolderMove}
               supportsPruneEmpty={effectiveSupportsPruneEmpty}
-              onChange={setSettings}
+              onChange={(next) => {
+                if (isWeb && settings.defaultDestination !== null && next.defaultDestination === null) {
+                  void clearSavedWebDestination();
+                }
+                setSettings(next);
+              }}
               onOpenUrl={handleOpenUrl}
               onInstallPwa={async () => {
                 if (!deferredInstallPrompt) return;
@@ -998,6 +1021,11 @@ export function App() {
                     Choose folder…
                   </button>
                 </div>
+                {isWeb && !confirmState.folder && (
+                  <p className="muted-sm">
+                    Choose a separate folder (for example, Duplicates) — your choice will be remembered.
+                  </p>
+                )}
                 {invalidMediaStorePath && (
                   <p className="danger-note">
                     On Android 11+, destination must be inside Pictures/ or DCIM/ (or enable SAF in Settings).
