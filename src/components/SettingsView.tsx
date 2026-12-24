@@ -104,6 +104,19 @@ const FORMAT_DETAILS: FormatDetail[] = [
     extensions: ".tif, .tiff",
     description: "Standard TIFF images.",
   },
+  {
+    id: "avif",
+    label: "AVIF",
+    extensions: ".avif",
+    description: "Still and animated AVIF images (decoded in pure Rust on native apps).",
+  },
+  {
+    id: "heic",
+    label: "HEIC",
+    extensions: ".heic, .heif, .hif",
+    description:
+      "Still and sequence HEIC/HEIF photos (pure Rust on native apps; Fast mode in browsers without native HEIC decoding).",
+  },
 ];
 
 export function SettingsView({

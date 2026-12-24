@@ -17,9 +17,12 @@ export const FORMAT_GROUPS: FormatGroup[] = [
   { id: "webp", label: "WebP", extensions: ["webp"] },
   { id: "bmp", label: "BMP", extensions: ["bmp"] },
   { id: "tiff", label: "TIFF", extensions: ["tif", "tiff"] },
+  { id: "avif", label: "AVIF", extensions: ["avif"] },
+  { id: "heic", label: "HEIC", extensions: ["heic", "heif", "hif"] },
 ];
 
 export type AppSettings = {
+  schemaVersion?: number;
   themeMode: ThemeMode;
   seedColor: string;
   defaultKeepRule: KeepRuleConfig;
@@ -35,10 +38,14 @@ export type AppSettings = {
   enabledFormats: string[];
 };
 
+const SCHEMA_VERSION = 3;
+const PREVIOUS_DEFAULT_FORMATS = ["jpg", "png", "gif", "webp", "bmp", "tiff"];
+const NEW_V3_FORMATS = ["avif", "heic"];
 const STORAGE_KEY = "duplicate-image-cleaner.settings.v2";
 const LEGACY_STORAGE_KEY = "duplicate-image-cleaner.settings.v1";
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  schemaVersion: SCHEMA_VERSION,
   themeMode: "system",
   seedColor: SEED_PRESETS[0].hex,
   defaultKeepRule: { manual: false, criteria: [...DEFAULT_KEEP_RULE.criteria] },
@@ -61,9 +68,18 @@ export function loadSettings(): AppSettings {
     const source = raw ?? legacyRaw;
     if (!source) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(source) as Partial<AppSettings> & { defaultRule?: number };
-    const enabled = Array.isArray(parsed.enabledFormats)
+    const storedVersion = typeof parsed.schemaVersion === "number" ? parsed.schemaVersion : 2;
+    let enabled = Array.isArray(parsed.enabledFormats)
       ? parsed.enabledFormats.filter((id) => FORMAT_GROUPS.some((g) => g.id === id))
       : DEFAULT_SETTINGS.enabledFormats;
+    const needsV3Migration = storedVersion < SCHEMA_VERSION;
+    if (needsV3Migration && Array.isArray(parsed.enabledFormats)) {
+      const hasAllPrevDefaults = PREVIOUS_DEFAULT_FORMATS.every((id) => enabled.includes(id));
+      if (hasAllPrevDefaults) {
+        const merged = new Set([...enabled, ...NEW_V3_FORMATS]);
+        enabled = FORMAT_GROUPS.map((g) => g.id).filter((id) => merged.has(id));
+      }
+    }
     const seedColor =
       typeof parsed.seedColor === "string" && /^#[0-9a-f]{6}$/i.test(parsed.seedColor)
         ? legacyRaw && parsed.seedColor.toLowerCase() === "#50607a"
@@ -84,6 +100,7 @@ export function loadSettings(): AppSettings {
           : "trash";
 
     const result: AppSettings = {
+      schemaVersion: SCHEMA_VERSION,
       themeMode:
         parsed.themeMode === "light" || parsed.themeMode === "dark" || parsed.themeMode === "system"
           ? parsed.themeMode
@@ -110,7 +127,7 @@ export function loadSettings(): AppSettings {
       includeHidden: Boolean(parsed.includeHidden),
       enabledFormats: enabled.length > 0 ? enabled : DEFAULT_SETTINGS.enabledFormats,
     };
-    if (legacyRaw) {
+    if (legacyRaw || needsV3Migration) {
       saveSettings(result);
     }
     return result;
@@ -121,7 +138,10 @@ export function loadSettings(): AppSettings {
 
 export function saveSettings(settings: AppSettings): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...settings, schemaVersion: SCHEMA_VERSION })
+    );
   } catch {
     // Ignore storage quota or private mode failures.
   }

@@ -33,7 +33,7 @@ export type PlatformInfo = {
 };
 
 export const DEFAULT_PLATFORM_INFO: PlatformInfo = {
-  version: "0.4.5",
+  version: "0.5.0",
   os: "windows",
   arch: "x64",
   install_kind: "windows_portable",

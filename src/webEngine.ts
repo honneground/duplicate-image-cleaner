@@ -511,7 +511,18 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 async function computePixelFingerprint(
   file: File
 ): Promise<{ hashHex: string; width: number; height: number }> {
-  const bitmap = await decodeBitmap(file);
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await decodeBitmap(file);
+  } catch (err) {
+    const ext = getExtension(file.name);
+    if (ext === "heic" || ext === "heif" || ext === "hif") {
+      throw new Error(
+        "HEIC/HEIF pixel decoding is not supported by this browser — use Fast mode or the native app"
+      );
+    }
+    throw err;
+  }
   try {
     const w = bitmap.width;
     const h = bitmap.height;

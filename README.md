@@ -50,7 +50,9 @@ Try or install the offline-ready Progressive Web App directly from [GitHub Pages
 
 ## Supported Formats
 
-JPEG (`jpg`, `jpeg`, `jpe`, `jfif`), PNG / 16-bit PNG / 8-bit APNG (`png`, `apng`), GIF (`gif`), WebP (`webp`), BMP (`bmp`), and TIFF (`tif`, `tiff`).
+JPEG (`jpg`, `jpeg`, `jpe`, `jfif`), PNG / 16-bit PNG / 8-bit APNG (`png`, `apng`), GIF (`gif`), WebP (`webp`), BMP (`bmp`), TIFF (`tif`, `tiff`), AVIF (`avif`), and HEIC / HEIF (`heic`, `heif`, `hif`).
+
+AVIF and HEIC/HEIF are decoded in pure Rust across all native platforms (Windows, macOS, Linux, and Android) with no external system codecs required. In the Web / PWA build, AVIF uses browser decoding; HEIC/HEIF pixel decoding depends on browser support (use **Fast** mode or the native app if your browser cannot decode HEIC pixels).
 
 16-bit animated PNGs and images exceeding 512 MiB of decoded pixels are skipped and logged in **Activity**. Preview displays the first frame using its true aspect ratio.
 
