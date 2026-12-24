@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { AppMark, CheckIcon, ExternalLinkIcon, FolderOpenIcon, TuneIcon } from "./Icons.tsx";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  deleteAndroidUpdateFile,
+  downloadAndroidUpdate,
+  installAndroidApk,
+  openAndroidInstallSettings,
+  type AndroidUpdateProgress,
+} from "../androidBridge.ts";
+import { AppMark, CheckIcon, CopyIcon, ExternalLinkIcon, FolderOpenIcon, TuneIcon } from "./Icons.tsx";
 import { KeepRuleModal } from "./KeepRuleModal.tsx";
 import { Modal } from "./Modal.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
@@ -7,12 +15,26 @@ import { Switch } from "./Switch.tsx";
 import { formatKeepRuleSummary } from "../rules.ts";
 import { DEFAULT_SETTINGS, FORMAT_GROUPS, type AppSettings, type CleanupMode, type ScanMode } from "../settings.ts";
 import { getSwatchDisplayColor, SEED_PRESETS, type ThemeMode } from "../theme.ts";
-import { formatPath } from "../types.ts";
-import { checkForUpdates, RELEASES_URL, REPO_URL, type UpdateCheckResult } from "../updates.ts";
+import { formatBytes, formatPath } from "../types.ts";
+import {
+  checkForUpdates,
+  expectedAndroidAssetName,
+  RELEASES_URL,
+  REPO_URL,
+  type UpdateCheckResult,
+} from "../updates.ts";
+
+type UpdateInstallResult = {
+  status: string;
+  message: string;
+  file_path: string | null;
+  command: string | null;
+};
 
 type SettingsViewProps = {
   appVersion: string;
   os: string;
+  arch?: string;
   isWeb?: boolean;
   canSelfInstall: boolean;
   canInstallPwa?: boolean;
@@ -25,6 +47,7 @@ type SettingsViewProps = {
   onChange: (next: AppSettings) => void;
   onPickDestination: () => void;
   onOpenUrl: (url: string) => void;
+  onCopyText?: (text: string) => Promise<boolean>;
   onInstallSelf: () => Promise<string>;
   onInstallPwa?: () => Promise<void>;
 };
@@ -32,6 +55,7 @@ type SettingsViewProps = {
 export function SettingsView({
   appVersion,
   os,
+  arch,
   isWeb = false,
   canSelfInstall,
   canInstallPwa = false,
@@ -44,6 +68,7 @@ export function SettingsView({
   onChange,
   onPickDestination,
   onOpenUrl,
+  onCopyText,
   onInstallSelf,
   onInstallPwa,
 }: SettingsViewProps) {
@@ -51,6 +76,17 @@ export function SettingsView({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updatingApp, setUpdatingApp] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<AndroidUpdateProgress>({
+    phase: "",
+    done: 0,
+    total: 0,
+  });
+  const [updateInstallError, setUpdateInstallError] = useState<string | null>(null);
+  const [updateInstallResult, setUpdateInstallResult] = useState<UpdateInstallResult | null>(null);
+  const [verifiedApkPath, setVerifiedApkPath] = useState<string | null>(null);
+  const [needsInstallPerm, setNeedsInstallPerm] = useState(false);
+  const [copiedCommand, setCopiedCommand] = useState(false);
   const [installingSelf, setInstallingSelf] = useState(false);
   const [installedPath, setInstalledPath] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
@@ -73,11 +109,101 @@ export function SettingsView({
     if (checkingUpdate) return;
     setCheckingUpdate(true);
     setUpdateResult(null);
+    setUpdateInstallError(null);
+    setUpdateInstallResult(null);
+    setVerifiedApkPath(null);
+    setNeedsInstallPerm(false);
+    setCopiedCommand(false);
     const result = await checkForUpdates(appVersion);
     setUpdateResult(result);
     setCheckingUpdate(false);
     if (result.status === "available") {
       setUpdateModalOpen(true);
+    }
+  }
+
+  function launchVerifiedApk(apkPath: string) {
+    const res = installAndroidApk(apkPath);
+    if (res === "started") {
+      setNeedsInstallPerm(false);
+      setUpdateInstallError(null);
+      setUpdateInstallResult({
+        status: "launched_installer",
+        message: "Verified APK opened in the Android installer.",
+        file_path: apkPath,
+        command: null,
+      });
+    } else if (res === "needs_permission") {
+      setNeedsInstallPerm(true);
+      setUpdateInstallError(null);
+    } else {
+      setUpdateInstallError(res.replace(/^error:/, "") || "Could not launch APK installer.");
+    }
+  }
+
+  async function handleDownloadAndUpdate() {
+    if (updatingApp || updateResult?.status !== "available") return;
+    setUpdatingApp(true);
+    setUpdateInstallError(null);
+    setUpdateInstallResult(null);
+    setNeedsInstallPerm(false);
+    setCopiedCommand(false);
+    setUpdateProgress({ phase: "Preparing update", done: 0, total: 0 });
+
+    if (os === "android") {
+      const assetName = expectedAndroidAssetName(updateResult.tag, arch);
+      if (!assetName) {
+        setUpdatingApp(false);
+        setUpdateInstallError("No compatible Android APK found for this device architecture.");
+        return;
+      }
+      try {
+        const downloaded = await downloadAndroidUpdate(
+          updateResult.tag,
+          assetName,
+          setUpdateProgress
+        );
+        if (!downloaded.ok) {
+          setUpdateInstallError(downloaded.error || "Could not download update.");
+          return;
+        }
+        setUpdateProgress({ phase: "Verifying signature", done: 0, total: 0 });
+        try {
+          await invoke("verify_downloaded_update", {
+            filePath: downloaded.filePath,
+            sumsText: downloaded.sumsText,
+            sigB64: downloaded.sigB64,
+            assetName,
+          });
+        } catch (err) {
+          deleteAndroidUpdateFile(downloaded.filePath);
+          setUpdateInstallError(String(err));
+          return;
+        }
+        setVerifiedApkPath(downloaded.filePath);
+        launchVerifiedApk(downloaded.filePath);
+      } finally {
+        setUpdatingApp(false);
+      }
+      return;
+    }
+
+    const pollTimer = window.setInterval(() => {
+      invoke<AndroidUpdateProgress>("get_update_progress")
+        .then(setUpdateProgress)
+        .catch(() => {});
+    }, 150);
+
+    try {
+      const result = await invoke<UpdateInstallResult>("start_desktop_update", {
+        tag: updateResult.tag,
+      });
+      setUpdateInstallResult(result);
+    } catch (err) {
+      setUpdateInstallError(String(err));
+    } finally {
+      window.clearInterval(pollTimer);
+      setUpdatingApp(false);
     }
   }
 
@@ -457,7 +583,12 @@ export function SettingsView({
       </div>
 
       {!isWeb && updateModalOpen && updateResult?.status === "available" && (
-        <Modal ariaLabel="Update available" onClose={() => setUpdateModalOpen(false)}>
+        <Modal
+          ariaLabel="Update available"
+          onClose={() => {
+            if (!updatingApp) setUpdateModalOpen(false);
+          }}
+        >
           <h2 className="dialog-title">Update available</h2>
           <p className="dialog-sub tabular">
             v{updateResult.currentVersion} → v{updateResult.latestVersion}
@@ -470,25 +601,112 @@ export function SettingsView({
               : ""}
           </p>
           {updateResult.notes && <pre className="update-notes">{updateResult.notes}</pre>}
+
+          {updatingApp && (
+            <div className="update-progress-box" role="status">
+              <div className="update-progress-meta tabular">
+                <span>{updateProgress.phase || "Downloading update"}</span>
+                {updateProgress.total > 0 && (
+                  <span>
+                    {formatBytes(updateProgress.done)} / {formatBytes(updateProgress.total)}
+                  </span>
+                )}
+              </div>
+              <div className="m3-linear-track">
+                <div
+                  className={`m3-linear-bar ${updateProgress.total > 0 ? "" : "is-indeterminate"}`}
+                  style={
+                    updateProgress.total > 0
+                      ? {
+                          width: `${Math.min(100, (updateProgress.done / updateProgress.total) * 100)}%`,
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+            </div>
+          )}
+
+          {updateInstallError && <p className="danger-note">{updateInstallError}</p>}
+
+          {needsInstallPerm && verifiedApkPath && (
+            <div className="update-status-box">
+              <p className="muted-sm">
+                Update verified. Allow installing unknown apps for Duplicate Image Cleaner, then tap Install now.
+              </p>
+            </div>
+          )}
+
+          {updateInstallResult && (
+            <div className="update-status-box">
+              <p className="muted-sm">{updateInstallResult.message}</p>
+              {updateInstallResult.command && (
+                <div className="update-cmd-row">
+                  <code className="update-cmd-code">{updateInstallResult.command}</code>
+                  {onCopyText && (
+                    <button
+                      type="button"
+                      className="m3-btn m3-btn-tonal"
+                      onClick={() => {
+                        void onCopyText(updateInstallResult.command!).then((ok) => {
+                          if (ok) setCopiedCommand(true);
+                        });
+                      }}
+                    >
+                      {copiedCommand ? <CheckIcon className="btn-glyph" /> : <CopyIcon className="btn-glyph" />}
+                      {copiedCommand ? "Copied" : "Copy"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="dialog-actions">
             <button
               type="button"
               className="m3-btn m3-btn-text"
+              disabled={updatingApp}
               onClick={() => setUpdateModalOpen(false)}
             >
-              Later
+              {updateInstallResult ? "Close" : "Later"}
             </button>
             <button
               type="button"
-              className="m3-btn m3-btn-filled"
-              onClick={() => {
-                setUpdateModalOpen(false);
-                onOpenUrl(updateResult.url);
-              }}
+              className="m3-btn m3-btn-outlined"
+              disabled={updatingApp}
+              onClick={() => onOpenUrl(updateResult.url)}
             >
               <ExternalLinkIcon className="btn-glyph" />
               Open release
             </button>
+            {needsInstallPerm && verifiedApkPath ? (
+              <>
+                <button
+                  type="button"
+                  className="m3-btn m3-btn-tonal"
+                  onClick={() => openAndroidInstallSettings()}
+                >
+                  Allow installs
+                </button>
+                <button
+                  type="button"
+                  className="m3-btn m3-btn-filled"
+                  onClick={() => launchVerifiedApk(verifiedApkPath)}
+                >
+                  Install now
+                </button>
+              </>
+            ) : !updateInstallResult ? (
+              <button
+                type="button"
+                className="m3-btn m3-btn-filled"
+                disabled={updatingApp}
+                onClick={() => void handleDownloadAndUpdate()}
+              >
+                {updatingApp ? "Updating…" : "Download & update"}
+              </button>
+            ) : null}
           </div>
         </Modal>
       )}

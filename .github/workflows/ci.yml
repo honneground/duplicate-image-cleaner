@@ -40,4 +40,5 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: node --check scripts/configure-android.mjs
+      - run: node --check scripts/sign-release.mjs
       - run: cargo test --manifest-path src-tauri/Cargo.toml

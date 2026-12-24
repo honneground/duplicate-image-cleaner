@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkForUpdates, compareVersions, RELEASES_URL } from "./src/updates.ts";
+import {
+  checkForUpdates,
+  compareVersions,
+  expectedAndroidAssetName,
+  RELEASES_URL,
+} from "./src/updates.ts";
 
 test("compareVersions handles v-prefix, multi-digit segments, and prereleases", () => {
   assert.equal(compareVersions("0.3.4", "0.3.4"), 0);
@@ -27,8 +32,21 @@ test("checkForUpdates reports available update and sanitizes untrusted URL", asy
   );
   assert.equal(res.status, "available");
   assert.equal(res.latestVersion, "0.4.0");
+  assert.equal(res.tag, "v0.4.0");
   assert.equal(res.notes, "New features");
   assert.equal(res.url, RELEASES_URL);
+});
+
+test("expectedAndroidAssetName maps supported architectures", () => {
+  assert.equal(
+    expectedAndroidAssetName("v0.4.3", "arm64"),
+    "duplicate-image-cleaner-v0.4.3-android-arm64.apk"
+  );
+  assert.equal(
+    expectedAndroidAssetName("0.4.3", "x64"),
+    "duplicate-image-cleaner-v0.4.3-android-x64.apk"
+  );
+  assert.equal(expectedAndroidAssetName("v0.4.3", "riscv64"), null);
 });
 
 test("checkForUpdates reports up_to_date when current matches or exceeds latest", async () => {

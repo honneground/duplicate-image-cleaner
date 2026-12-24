@@ -20,6 +20,8 @@ export type ProgressSnapshot = {
 export type PlatformInfo = {
   version: string;
   os: string;
+  arch?: string;
+  install_kind?: string;
   is_mobile: boolean;
   supports_trash: boolean;
   supports_folder_move: boolean;
@@ -31,8 +33,10 @@ export type PlatformInfo = {
 };
 
 export const DEFAULT_PLATFORM_INFO: PlatformInfo = {
-  version: "0.4.2",
+  version: "0.4.3",
   os: "windows",
+  arch: "x64",
+  install_kind: "windows_portable",
   is_mobile: false,
   supports_trash: true,
   supports_folder_move: true,

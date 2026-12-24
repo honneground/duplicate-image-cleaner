@@ -14,6 +14,7 @@ export type UpdateCheckResult =
       status: "available";
       currentVersion: string;
       latestVersion: string;
+      tag: string;
       url: string;
       notes: string;
       publishedAt: string | null;
@@ -128,6 +129,7 @@ export async function checkForUpdates(
         status: "available",
         currentVersion: normalizedCurrent,
         latestVersion,
+        tag: rawTag,
         url: safeUrl,
         notes: typeof data.body === "string" ? data.body.trim() : "",
         publishedAt: typeof data.published_at === "string" ? data.published_at : null,
@@ -154,4 +156,15 @@ export async function checkForUpdates(
   } finally {
     globalThis.clearTimeout(timer);
   }
+}
+
+export function expectedAndroidAssetName(tag: string, arch?: string): string | null {
+  const cleanTag = tag.trim().startsWith("v") ? tag.trim() : `v${tag.trim()}`;
+  if (arch === "arm64") {
+    return `duplicate-image-cleaner-${cleanTag}-android-arm64.apk`;
+  }
+  if (arch === "x64") {
+    return `duplicate-image-cleaner-${cleanTag}-android-x64.apk`;
+  }
+  return null;
 }

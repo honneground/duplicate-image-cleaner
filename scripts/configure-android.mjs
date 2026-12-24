@@ -28,6 +28,7 @@ xml = xml.replace(/\s*<uses-permission\s+android:name="android\.permission\.MANA
 
 const permissions = [
   '    <uses-permission android:name="android.permission.INTERNET" />',
+  '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
   '    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
   '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
   '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />',
@@ -55,8 +56,63 @@ if (!xml.includes("android:requestLegacyExternalStorage")) {
   );
 }
 
+// Configure FileProvider cache path for verified in-app APK updates without duplicating an existing provider.
+let fileProviderAuthorityExpr = '"$packageName.fileprovider"';
+const fpRegex = /<provider\b[\s\S]*?android:name="androidx\.core\.content\.FileProvider"[\s\S]*?<\/provider>/;
+const existingFpMatch = xml.match(fpRegex);
+if (existingFpMatch) {
+  const fpBlock = existingFpMatch[0];
+  const authMatch = fpBlock.match(/android:authorities="([^"]+)"/);
+  if (authMatch) {
+    const rawAuth = authMatch[1];
+    fileProviderAuthorityExpr = rawAuth.includes("${applicationId}")
+      ? `"${rawAuth.replace(/\$\{applicationId\}/g, "$packageName")}"`
+      : `"${rawAuth}"`;
+  }
+  const resMatch = fpBlock.match(/android:resource="@xml\/([^"]+)"/);
+  const xmlName = resMatch ? resMatch[1] : "file_paths";
+  const fpXmlPath = path.join(resRoot, "xml", `${xmlName}.xml`);
+  if (fs.existsSync(fpXmlPath)) {
+    let fpXml = fs.readFileSync(fpXmlPath, "utf8");
+    if (!fpXml.includes('path="updates/"')) {
+      fpXml = fpXml.replace(
+        "</paths>",
+        '    <cache-path name="dic_updates" path="updates/" />\n</paths>'
+      );
+      fs.writeFileSync(fpXmlPath, fpXml, "utf8");
+    }
+  } else {
+    fs.mkdirSync(path.dirname(fpXmlPath), { recursive: true });
+    fs.writeFileSync(
+      fpXmlPath,
+      '<?xml version="1.0" encoding="utf-8"?>\n<paths>\n    <cache-path name="dic_updates" path="updates/" />\n</paths>\n',
+      "utf8"
+    );
+  }
+  console.log(`Reused existing FileProvider (${xmlName}.xml).`);
+} else {
+  const fpXmlPath = path.join(resRoot, "xml", "dic_update_paths.xml");
+  fs.mkdirSync(path.dirname(fpXmlPath), { recursive: true });
+  fs.writeFileSync(
+    fpXmlPath,
+    '<?xml version="1.0" encoding="utf-8"?>\n<paths>\n    <cache-path name="dic_updates" path="updates/" />\n</paths>\n',
+    "utf8"
+  );
+  const providerSnippet = `        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="\${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/dic_update_paths" />
+        </provider>`;
+  xml = xml.replace("</application>", `${providerSnippet}\n    </application>`);
+  console.log("Added FileProvider with dic_update_paths.xml.");
+}
+
 fs.writeFileSync(manifestPath, xml, "utf8");
-console.log("Updated AndroidManifest.xml with Photos permissions.");
+console.log("Updated AndroidManifest.xml with Photos and update permissions.");
 
 // 2. Patch MainActivity.kt for edge-to-edge insets, Photos permission, MediaStore Trash/Delete,
 //    file-manager launch, and live light/dark system bar theming.
@@ -118,6 +174,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -125,6 +182,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -962,6 +1022,193 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun canInstallUpdates(): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      packageManager.canRequestPackageInstalls()
+    } else {
+      true
+    }
+  }
+
+  private fun openInstallPermissionSettings() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      try {
+        val intent = Intent(
+          Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+          Uri.parse("package:$packageName")
+        ).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(intent)
+      } catch (_: Exception) {
+      }
+    }
+  }
+
+  private fun emitUpdateProgress(phase: String, done: Long, total: Long) {
+    val payload = JSONObject()
+      .put("phase", phase)
+      .put("done", done)
+      .put("total", total)
+      .toString()
+    runOnUiThread {
+      webViewRef?.evaluateJavascript(
+        "window.dispatchEvent(new CustomEvent('android-update-progress',{detail:$payload}));",
+        null
+      )
+    }
+  }
+
+  private fun emitUpdateDownloaded(
+    ok: Boolean,
+    filePath: String,
+    sumsText: String,
+    sigB64: String,
+    error: String
+  ) {
+    val payload = JSONObject()
+      .put("ok", ok)
+      .put("filePath", filePath)
+      .put("sumsText", sumsText)
+      .put("sigB64", sigB64)
+      .put("error", error)
+      .toString()
+    runOnUiThread {
+      webViewRef?.evaluateJavascript(
+        "window.dispatchEvent(new CustomEvent('android-update-downloaded',{detail:$payload}));",
+        null
+      )
+    }
+  }
+
+  private fun openHttpConnection(urlStr: String): HttpURLConnection {
+    var currentUrl = urlStr
+    for (i in 0 until 6) {
+      val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = true
+        connectTimeout = 15000
+        readTimeout = 60000
+        setRequestProperty("User-Agent", "duplicate-image-cleaner-updater")
+      }
+      val code = conn.responseCode
+      if (code in listOf(301, 302, 303, 307, 308)) {
+        val loc = conn.getHeaderField("Location")
+        conn.disconnect()
+        if (loc.isNullOrBlank()) throw IllegalStateException("Redirect missing Location header")
+        currentUrl = loc
+        continue
+      }
+      return conn
+    }
+    throw IllegalStateException("Too many redirects while downloading update")
+  }
+
+  private fun fetchText(urlStr: String): String {
+    val conn = openHttpConnection(urlStr)
+    try {
+      if (conn.responseCode !in 200..299) {
+        throw IllegalStateException("HTTP \${conn.responseCode} fetching update metadata")
+      }
+      return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+    } finally {
+      conn.disconnect()
+    }
+  }
+
+  private fun startAndroidUpdateDownload(tag: String, assetName: String) {
+    Thread {
+      try {
+        val validTag = Regex("^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+([.-][0-9A-Za-z.]+)?$").matches(tag)
+        val validAsset = Regex("^duplicate-image-cleaner-v[0-9A-Za-z.-]+-android-(arm64|x64)\\\\.apk$").matches(assetName)
+        if (!validTag || !validAsset) {
+          emitUpdateDownloaded(false, "", "", "", "Invalid update target")
+          return@Thread
+        }
+        emitUpdateProgress("Preparing update", 0L, 0L)
+        val base = "https://github.com/honneground/duplicate-image-cleaner/releases/download/$tag"
+        val sumsText = fetchText("$base/SHA256SUMS.txt")
+        val sigB64 = fetchText("$base/SHA256SUMS.txt.sig").trim()
+
+        val updatesDir = File(cacheDir, "updates")
+        if (!updatesDir.exists()) updatesDir.mkdirs()
+        updatesDir.listFiles()?.forEach { f ->
+          if (f.isFile && f.name.endsWith(".apk")) f.delete()
+        }
+        val outFile = File(updatesDir, assetName)
+
+        val conn = openHttpConnection("$base/$assetName")
+        try {
+          if (conn.responseCode !in 200..299) {
+            emitUpdateDownloaded(false, "", "", "", "HTTP \${conn.responseCode} downloading APK")
+            return@Thread
+          }
+          val total = conn.contentLengthLong.coerceAtLeast(0L)
+          var done = 0L
+          var lastEmit = 0L
+          emitUpdateProgress("Downloading update", 0L, total)
+          val buffer = ByteArray(64 * 1024)
+          conn.inputStream.use { input ->
+            FileOutputStream(outFile).use { output ->
+              while (true) {
+                val n = input.read(buffer)
+                if (n <= 0) break
+                output.write(buffer, 0, n)
+                done += n
+                val now = System.currentTimeMillis()
+                if (now - lastEmit >= 120L || (total > 0L && done >= total)) {
+                  lastEmit = now
+                  emitUpdateProgress("Downloading update", done, total)
+                }
+              }
+              output.flush()
+            }
+          }
+        } finally {
+          conn.disconnect()
+        }
+
+        emitUpdateProgress("Verifying signature", 0L, 0L)
+        emitUpdateDownloaded(true, outFile.absolutePath, sumsText, sigB64, "")
+      } catch (e: Exception) {
+        emitUpdateDownloaded(false, "", "", "", e.message ?: "Update download failed")
+      }
+    }.start()
+  }
+
+  private fun deleteUpdateFile(filePath: String) {
+    try {
+      val updatesDir = File(cacheDir, "updates").canonicalFile
+      val target = File(filePath).canonicalFile
+      if (target.parentFile == updatesDir && target.isFile) {
+        target.delete()
+      }
+    } catch (_: Exception) {
+    }
+  }
+
+  private fun installAndroidApk(filePath: String): String {
+    return try {
+      val updatesDir = File(cacheDir, "updates").canonicalFile
+      val target = File(filePath).canonicalFile
+      if (target.parentFile != updatesDir || !target.isFile) {
+        return "error:Update file is unavailable"
+      }
+      if (!canInstallUpdates()) {
+        return "needs_permission"
+      }
+      val authority = ${fileProviderAuthorityExpr}
+      val apkUri = FileProvider.getUriForFile(this, authority, target)
+      val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(apkUri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      startActivity(intent)
+      "started"
+    } catch (e: Exception) {
+      "error:\${e.message ?: "Could not launch APK installer"}"
+    }
+  }
+
   private fun openFolderInFileManager(rawPath: String): Boolean {
     return try {
       val file = File(rawPath)
@@ -1105,6 +1352,27 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun scanMediaPaths(pathsJson: String) {
       notifyMediaScan(pathsJson)
+    }
+
+    @JavascriptInterface
+    fun canInstallUpdates(): Boolean = this@MainActivity.canInstallUpdates()
+
+    @JavascriptInterface
+    fun openInstallPermissionSettings() {
+      runOnUiThread { this@MainActivity.openInstallPermissionSettings() }
+    }
+
+    @JavascriptInterface
+    fun downloadUpdate(tag: String, assetName: String) {
+      startAndroidUpdateDownload(tag, assetName)
+    }
+
+    @JavascriptInterface
+    fun installUpdateApk(filePath: String): String = installAndroidApk(filePath)
+
+    @JavascriptInterface
+    fun deleteUpdateFile(filePath: String) {
+      this@MainActivity.deleteUpdateFile(filePath)
     }
   }
 }

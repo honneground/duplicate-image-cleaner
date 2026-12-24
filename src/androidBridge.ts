@@ -12,6 +12,20 @@ export type AndroidSafFolderResult = {
   cancelled: boolean;
 };
 
+export type AndroidUpdateProgress = {
+  phase: string;
+  done: number;
+  total: number;
+};
+
+export type AndroidUpdateDownloadResult = {
+  ok: boolean;
+  filePath: string;
+  sumsText: string;
+  sigB64: string;
+  error: string;
+};
+
 declare global {
   interface Window {
     AndroidSystemBars?: {
@@ -28,6 +42,11 @@ declare global {
       mediaMoveToFolder?: (pathsJson: string, targetPath: string) => void;
       mediaSafMove?: (pathsJson: string, treeUri: string) => void;
       scanMediaPaths?: (pathsJson: string) => void;
+      canInstallUpdates?: () => boolean;
+      openInstallPermissionSettings?: () => void;
+      downloadUpdate?: (tag: string, assetName: string) => void;
+      installUpdateApk?: (filePath: string) => string;
+      deleteUpdateFile?: (filePath: string) => void;
     };
   }
 }
@@ -257,5 +276,101 @@ export function notifyAndroidMediaScan(paths: string[]): void {
     bridge.scanMediaPaths(JSON.stringify(paths));
   } catch {
     // Best-effort refresh for Android 10 and below Gallery index.
+  }
+}
+
+export function canAndroidInstallUpdates(): boolean {
+  try {
+    const bridge = window.AndroidSystemBars;
+    if (!bridge || typeof bridge.canInstallUpdates !== "function") return false;
+    return Boolean(bridge.canInstallUpdates());
+  } catch {
+    return false;
+  }
+}
+
+export function openAndroidInstallSettings(): void {
+  try {
+    window.AndroidSystemBars?.openInstallPermissionSettings?.();
+  } catch {
+    // Ignore when bridge is unavailable.
+  }
+}
+
+export function downloadAndroidUpdate(
+  tag: string,
+  assetName: string,
+  onProgress: (p: AndroidUpdateProgress) => void
+): Promise<AndroidUpdateDownloadResult> {
+  return new Promise((resolve) => {
+    const bridge = window.AndroidSystemBars;
+    if (!bridge || typeof bridge.downloadUpdate !== "function") {
+      resolve({
+        ok: false,
+        filePath: "",
+        sumsText: "",
+        sigB64: "",
+        error: "Android in-app updater is unavailable",
+      });
+      return;
+    }
+
+    const onProgEvent = (event: Event) => {
+      const detail = (event as CustomEvent<Partial<AndroidUpdateProgress>>).detail;
+      onProgress({
+        phase: typeof detail?.phase === "string" ? detail.phase : "Downloading update",
+        done: typeof detail?.done === "number" ? detail.done : 0,
+        total: typeof detail?.total === "number" ? detail.total : 0,
+      });
+    };
+
+    const onDone = (event: Event) => {
+      window.removeEventListener("android-update-progress", onProgEvent);
+      window.removeEventListener("android-update-downloaded", onDone);
+      const detail = (event as CustomEvent<Partial<AndroidUpdateDownloadResult>>).detail;
+      resolve({
+        ok: Boolean(detail?.ok),
+        filePath: typeof detail?.filePath === "string" ? detail.filePath : "",
+        sumsText: typeof detail?.sumsText === "string" ? detail.sumsText : "",
+        sigB64: typeof detail?.sigB64 === "string" ? detail.sigB64 : "",
+        error: typeof detail?.error === "string" ? detail.error : "",
+      });
+    };
+
+    window.addEventListener("android-update-progress", onProgEvent);
+    window.addEventListener("android-update-downloaded", onDone);
+    try {
+      bridge.downloadUpdate(tag, assetName);
+    } catch (err) {
+      window.removeEventListener("android-update-progress", onProgEvent);
+      window.removeEventListener("android-update-downloaded", onDone);
+      resolve({
+        ok: false,
+        filePath: "",
+        sumsText: "",
+        sigB64: "",
+        error: String(err),
+      });
+    }
+  });
+}
+
+export function installAndroidApk(filePath: string): string {
+  try {
+    const bridge = window.AndroidSystemBars;
+    if (!bridge || typeof bridge.installUpdateApk !== "function") {
+      return "error:Android APK installer is unavailable";
+    }
+    return String(bridge.installUpdateApk(filePath));
+  } catch (err) {
+    return `error:${String(err)}`;
+  }
+}
+
+export function deleteAndroidUpdateFile(filePath: string): void {
+  try {
+    window.AndroidSystemBars?.deleteUpdateFile?.(filePath);
+  } catch {
+    // Best-effort cleanup of unverified APK.
   }
 }

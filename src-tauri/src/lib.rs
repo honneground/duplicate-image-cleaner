@@ -2,6 +2,7 @@ mod cleaner;
 mod installer;
 mod pixels;
 mod scanner;
+mod updater;
 
 pub use installer::maybe_handle_uninstall_flag;
 
@@ -30,6 +31,8 @@ struct ProgressSnapshot {
 struct PlatformInfo {
     version: &'static str,
     os: &'static str,
+    arch: &'static str,
+    install_kind: &'static str,
     is_mobile: bool,
     supports_trash: bool,
     supports_folder_move: bool,
@@ -90,6 +93,8 @@ fn get_platform_info() -> PlatformInfo {
     PlatformInfo {
         version: env!("CARGO_PKG_VERSION"),
         os,
+        arch: updater::current_arch(),
+        install_kind: updater::detect_install_kind(),
         is_mobile,
         supports_trash: cfg!(not(target_os = "ios")),
         supports_folder_move: cfg!(not(target_os = "ios")),
@@ -388,6 +393,45 @@ fn install_self() -> Result<String, String> {
 }
 
 #[tauri::command]
+fn get_update_progress() -> updater::UpdateProgress {
+    updater::get_update_progress()
+}
+
+#[tauri::command]
+async fn start_desktop_update(
+    #[allow(unused_variables)] app: tauri::AppHandle,
+    #[allow(unused_variables)] tag: String,
+) -> Result<updater::UpdateInstallResult, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            updater::download_and_apply_desktop_update(app, tag)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        Err("Desktop updater is not available on mobile".to_string())
+    }
+}
+
+#[tauri::command]
+fn verify_downloaded_update(
+    file_path: String,
+    sums_text: String,
+    sig_b64: String,
+    asset_name: String,
+) -> Result<(), String> {
+    updater::verify_downloaded_file(
+        std::path::Path::new(&file_path),
+        sums_text.as_bytes(),
+        &sig_b64,
+        &asset_name,
+    )
+}
+
+#[tauri::command]
 fn get_progress() -> ProgressSnapshot {
     let phase = PHASE.lock().map(|p| p.clone()).unwrap_or_default();
     ProgressSnapshot {
@@ -640,6 +684,9 @@ pub fn run() {
             get_platform_info,
             list_subdirectories,
             install_self,
+            get_update_progress,
+            start_desktop_update,
+            verify_downloaded_update,
             open_external_url,
             open_containing_folder,
             set_window_theme,

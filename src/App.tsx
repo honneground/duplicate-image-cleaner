@@ -859,6 +859,7 @@ export function App() {
             <SettingsView
               appVersion={platform.version}
               os={platform.os}
+              arch={platform.arch}
               isWeb={isWeb}
               canSelfInstall={platform.can_self_install}
               canInstallPwa={Boolean(isWeb && deferredInstallPrompt)}
@@ -875,6 +876,7 @@ export function App() {
                 setSettings(next);
               }}
               onOpenUrl={handleOpenUrl}
+              onCopyText={copyTextToClipboard}
               onInstallPwa={async () => {
                 if (!deferredInstallPrompt) return;
                 await deferredInstallPrompt.prompt();
