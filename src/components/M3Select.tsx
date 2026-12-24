@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { pushBackHandler } from "../backStack.ts";
 import { CheckIcon, ChevronDownIcon } from "./Icons.tsx";
@@ -33,7 +33,14 @@ export function M3Select<T extends string | number>({
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(max-width: 760px)").matches : false
   );
-  const [pos, setPos] = useState<{ top: number; left: number; minWidth: number; flipUp: boolean } | null>(null);
+  const [pos, setPos] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    minWidth: number;
+    maxHeight: number;
+    flipUp: boolean;
+  } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -83,20 +90,30 @@ export function M3Select<T extends string | number>({
     };
   }, [open, isMobile]);
 
-  useEffect(() => {
-    if (!open || isMobile || !triggerRef.current) return;
+  useLayoutEffect(() => {
+    if (!open || isMobile || !triggerRef.current) {
+      setPos(null);
+      return;
+    }
     const updatePosition = () => {
       if (!triggerRef.current) return;
       const rect = triggerRef.current.getBoundingClientRect();
       const estimatedH = Math.min(340, options.length * 44 + 16);
       const spaceBelow = window.innerHeight - rect.bottom - 12;
-      const flipUp = spaceBelow < estimatedH && rect.top > spaceBelow;
+      const spaceAbove = rect.top - 12;
+      const flipUp = spaceBelow < estimatedH && spaceAbove > spaceBelow;
+      const maxHeight = Math.min(
+        340,
+        Math.max(120, Math.floor((flipUp ? spaceAbove : spaceBelow) - 6))
+      );
       const minWidth = Math.max(rect.width, 190);
       const maxLeft = Math.max(8, window.innerWidth - minWidth - 12);
       setPos({
-        top: flipUp ? Math.max(8, rect.top - 6) : rect.bottom + 6,
+        top: flipUp ? undefined : rect.bottom + 6,
+        bottom: flipUp ? Math.max(8, window.innerHeight - rect.top + 6) : undefined,
         left: Math.min(Math.max(8, rect.left), maxLeft),
         minWidth,
+        maxHeight,
         flipUp,
       });
     };
@@ -176,9 +193,11 @@ export function M3Select<T extends string | number>({
             role="listbox"
             aria-label={ariaLabel}
             style={{
-              top: `${pos.top}px`,
+              top: pos.top !== undefined ? `${pos.top}px` : undefined,
+              bottom: pos.bottom !== undefined ? `${pos.bottom}px` : undefined,
               left: `${pos.left}px`,
               minWidth: `${pos.minWidth}px`,
+              maxHeight: `${pos.maxHeight}px`,
             }}
           >
             {options.map((opt) => {

@@ -150,6 +150,10 @@ body.is-reordering * {
   flex-shrink: 0;
 }
 
+:focus {
+  outline: none;
+}
+
 :focus-visible {
   outline: 2.5px solid var(--md-sys-color-primary);
   outline-offset: 2px;
@@ -906,6 +910,7 @@ body.is-reordering * {
 }
 
 .folder-row {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -1734,6 +1739,10 @@ body.is-reordering * {
   font-size: 13px;
 }
 
+.browser-path-input:focus {
+  border-color: var(--md-sys-color-primary);
+}
+
 .browser-list {
   display: flex;
   flex-direction: column;
@@ -2176,11 +2185,33 @@ body.is-reordering * {
   gap: 2px;
   max-height: min(340px, 60vh);
   overflow-y: auto;
-  animation: m3-card-in 180ms var(--md-sys-motion-spatial-fast);
+  animation: m3-menu-down-in 160ms var(--md-sys-motion-spatial-fast);
 }
 
 .m3-menu.is-flip-up {
-  transform: translateY(-100%);
+  animation: m3-menu-up-in 160ms var(--md-sys-motion-spatial-fast);
+}
+
+@keyframes m3-menu-down-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes m3-menu-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .m3-dialog.m3-select-dialog {
@@ -2491,6 +2522,7 @@ body.is-reordering * {
 }
 
 .rule-level-select {
+  position: relative;
   flex: 1;
   min-width: 0;
 }
@@ -2509,12 +2541,47 @@ body.is-reordering * {
   flex-shrink: 0;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) {
   .hover-reorder-btns {
     display: inline-flex;
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
     opacity: 0;
     pointer-events: none;
     transition: opacity 150ms var(--md-sys-motion-effects-fast);
+    z-index: 2;
+  }
+
+  .rule-level-select .hover-reorder-btns {
+    right: 34px;
+    padding-left: 12px;
+    border-radius: var(--md-sys-shape-corner-full);
+    background: linear-gradient(
+      to right,
+      transparent,
+      var(--md-sys-color-surface-container-high) 12px
+    );
+  }
+
+  .rule-level-select .hover-reorder-btns .m3-icon-btn {
+    width: 26px;
+    height: 26px;
+  }
+
+  .rule-level-row:hover .m3-select-trigger {
+    background: var(--md-sys-color-surface-container-high);
+  }
+
+  .folder-row .hover-reorder-btns {
+    right: 50px;
+    padding-left: 14px;
+    border-radius: var(--md-sys-shape-corner-full);
+    background: linear-gradient(
+      to right,
+      transparent,
+      var(--md-sys-color-surface-container-low) 14px
+    );
   }
 
   .rule-level-row:hover .hover-reorder-btns,
@@ -2523,6 +2590,11 @@ body.is-reordering * {
   .folder-row:focus-within .hover-reorder-btns {
     opacity: 1;
     pointer-events: auto;
+  }
+
+  .rule-level-select:has(.m3-select-trigger.is-open) .hover-reorder-btns {
+    opacity: 0;
+    pointer-events: none;
   }
 
   body.is-reordering .hover-reorder-btns {

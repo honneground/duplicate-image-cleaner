@@ -121,31 +121,37 @@ export function KeepRuleModal({
                     onChange={(next) => updateLevel(index, next)}
                     className="full-w"
                   />
+                  {criteria.length > 1 && (
+                    <div className="hover-reorder-btns">
+                      <button
+                        type="button"
+                        className="m3-icon-btn"
+                        aria-label={`Move level ${index + 1} up`}
+                        title="Move up"
+                        disabled={index === 0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          reorderLevel(index, index - 1);
+                        }}
+                      >
+                        <ChevronUpIcon className="icon-16" />
+                      </button>
+                      <button
+                        type="button"
+                        className="m3-icon-btn"
+                        aria-label={`Move level ${index + 1} down`}
+                        title="Move down"
+                        disabled={index === criteria.length - 1}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          reorderLevel(index, index + 1);
+                        }}
+                      >
+                        <ChevronDownIcon className="icon-16" />
+                      </button>
+                    </div>
+                  )}
                 </div>
-                {criteria.length > 1 && (
-                  <div className="hover-reorder-btns">
-                    <button
-                      type="button"
-                      className="m3-icon-btn"
-                      aria-label={`Move level ${index + 1} up`}
-                      title="Move up"
-                      disabled={index === 0}
-                      onClick={() => reorderLevel(index, index - 1)}
-                    >
-                      <ChevronUpIcon className="icon-16" />
-                    </button>
-                    <button
-                      type="button"
-                      className="m3-icon-btn"
-                      aria-label={`Move level ${index + 1} down`}
-                      title="Move down"
-                      disabled={index === criteria.length - 1}
-                      onClick={() => reorderLevel(index, index + 1)}
-                    >
-                      <ChevronDownIcon className="icon-16" />
-                    </button>
-                  </div>
-                )}
                 <button
                   type="button"
                   className="m3-icon-btn is-danger"

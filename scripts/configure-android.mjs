@@ -292,6 +292,9 @@ class MainActivity : TauriActivity() {
     super.onWebViewCreate(webView)
     webViewRef = webView
     webView.overScrollMode = View.OVER_SCROLL_NEVER
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      webView.defaultFocusHighlightEnabled = false
+    }
     webView.addJavascriptInterface(SystemBarsBridge(), "AndroidSystemBars")
   }
 
