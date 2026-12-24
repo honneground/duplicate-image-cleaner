@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { keepOnly, pathDepth, pick, toggle } from "./src/rules.ts"
+import { criterionDimension, keepOnly, nextTieBreakerCriterion, pathDepth, pick, toggle } from "./src/rules.ts"
 
 function group(...names) {
   return names.map((name, id) => ({ id, name, path: name, rank: id, modified: 2 - id, protected: false }))
@@ -85,4 +85,25 @@ test("multi-level tie-breaking", () => {
 test("manual keep rule config selects nothing", () => {
   const g = group("42.jpg", "24.jpg")
   assert.deepEqual([...pick([g], { manual: true, criteria: ["name_asc"] })], [])
+})
+
+test("nextTieBreakerCriterion avoids opposite rules in used dimensions", () => {
+  assert.equal(criterionDimension("name_asc"), "name")
+  assert.equal(criterionDimension("name_desc"), "name")
+  assert.equal(criterionDimension("path_shallow"), "path")
+  assert.equal(criterionDimension("path_deep"), "path")
+  assert.equal(criterionDimension("oldest"), "time")
+  assert.equal(criterionDimension("newest"), "time")
+  assert.equal(criterionDimension("folder_priority"), "folder")
+
+  assert.equal(nextTieBreakerCriterion(["name_asc"]), "path_shallow")
+  assert.equal(nextTieBreakerCriterion(["name_asc", "path_shallow"]), "oldest")
+  assert.equal(nextTieBreakerCriterion(["name_asc", "path_shallow", "oldest"]), "folder_priority")
+  assert.equal(
+    nextTieBreakerCriterion(["name_asc", "path_shallow", "oldest", "folder_priority"]),
+    null
+  )
+  assert.equal(nextTieBreakerCriterion(["name_desc", "path_deep", "newest"]), "folder_priority")
+  assert.equal(nextTieBreakerCriterion(["name_desc", "name_asc"]), "path_shallow")
+  assert.equal(nextTieBreakerCriterion(["path_shallow"]), "name_asc")
 })

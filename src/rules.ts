@@ -36,6 +36,36 @@ export const KEEP_CRITERIA: { id: KeepCriterion; label: string; shortLabel: stri
   { id: "path_deep", label: "Longest Path (Most Folders)", shortLabel: "Longest Path" },
 ];
 
+export type KeepCriterionDimension = "name" | "path" | "time" | "folder";
+
+const DIMENSION_DEFAULTS: KeepCriterion[] = [
+  "name_asc",
+  "path_shallow",
+  "oldest",
+  "folder_priority",
+];
+
+export function criterionDimension(criterion: KeepCriterion): KeepCriterionDimension {
+  switch (criterion) {
+    case "name_asc":
+    case "name_desc":
+      return "name";
+    case "path_shallow":
+    case "path_deep":
+      return "path";
+    case "oldest":
+    case "newest":
+      return "time";
+    case "folder_priority":
+      return "folder";
+  }
+}
+
+export function nextTieBreakerCriterion(current: KeepCriterion[]): KeepCriterion | null {
+  const used = new Set(current.map(criterionDimension));
+  return DIMENSION_DEFAULTS.find((c) => !used.has(criterionDimension(c))) ?? null;
+}
+
 export const DEFAULT_KEEP_RULE: KeepRuleConfig = {
   manual: false,
   criteria: ["name_asc"],

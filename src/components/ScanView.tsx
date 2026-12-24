@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
+  ChevronDownIcon,
+  ChevronUpIcon,
   CloseIcon,
   DragHandleIcon,
   HelpIcon,
@@ -251,6 +253,30 @@ export function ScanView({
                       <span className="folder-path">{formatWrappablePath(display.full)}</span>
                     </div>
                     <div className="folder-row-actions">
+                      {roots.length > 1 && !busy && (
+                        <div className="hover-reorder-btns">
+                          <button
+                            type="button"
+                            className="m3-icon-btn"
+                            aria-label={`Move ${display.name} up`}
+                            title="Move up"
+                            disabled={index === 0}
+                            onClick={() => onReorder(index, index - 1)}
+                          >
+                            <ChevronUpIcon className="icon-16" />
+                          </button>
+                          <button
+                            type="button"
+                            className="m3-icon-btn"
+                            aria-label={`Move ${display.name} down`}
+                            title="Move down"
+                            disabled={index === roots.length - 1}
+                            onClick={() => onReorder(index, index + 1)}
+                          >
+                            <ChevronDownIcon className="icon-16" />
+                          </button>
+                        </div>
+                      )}
                       <button
                         type="button"
                         className="m3-icon-btn is-danger"

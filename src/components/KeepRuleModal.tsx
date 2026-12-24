@@ -1,8 +1,13 @@
 import { useState } from "react";
-import { CloseIcon, DragHandleIcon, PlusIcon } from "./Icons.tsx";
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, DragHandleIcon, PlusIcon } from "./Icons.tsx";
 import { M3Select } from "./M3Select.tsx";
 import { Modal } from "./Modal.tsx";
-import { KEEP_CRITERIA, type KeepCriterion, type KeepRuleConfig } from "../rules.ts";
+import {
+  KEEP_CRITERIA,
+  nextTieBreakerCriterion,
+  type KeepCriterion,
+  type KeepRuleConfig,
+} from "../rules.ts";
 import { usePointerReorder } from "../usePointerReorder.ts";
 import { SegmentedControl } from "./SegmentedControl.tsx";
 
@@ -28,7 +33,7 @@ export function KeepRuleModal({
     value.criteria.length > 0 ? [...value.criteria] : ["name_asc"]
   );
 
-  const unused = KEEP_CRITERIA.filter((c) => !criteria.includes(c.id));
+  const nextSuggestion = nextTieBreakerCriterion(criteria);
 
   function updateLevel(index: number, nextId: KeepCriterion) {
     setCriteria((prev) => prev.map((id, i) => (i === index ? nextId : id)));
@@ -51,16 +56,8 @@ export function KeepRuleModal({
   }
 
   function addLevel() {
-    if (criteria.length >= MAX_LEVELS || unused.length === 0) return;
-    // Prefer a distinct-category tie-breaker (e.g. path_shallow after name_asc).
-    const first = criteria[0];
-    const smartPick =
-      first === "name_asc" || first === "name_desc"
-        ? unused.find((c) => c.id === "path_shallow") ?? unused[0]
-        : first === "path_shallow" || first === "path_deep"
-          ? unused.find((c) => c.id === "name_asc") ?? unused[0]
-          : unused[0];
-    setCriteria((prev) => [...prev, smartPick.id]);
+    if (criteria.length >= MAX_LEVELS || !nextSuggestion) return;
+    setCriteria((prev) => [...prev, nextSuggestion]);
   }
 
   const reorder = usePointerReorder(criteria.length, reorderLevel);
@@ -69,8 +66,7 @@ export function KeepRuleModal({
     <Modal ariaLabel={title} onClose={onClose}>
       <h2 className="dialog-title">{title}</h2>
       <p className="dialog-sub">
-        When two copies tie on level 1, the next level decides which one to keep.
-        {criteria.length > 1 ? " Drag the handle to reorder." : ""}
+        When two copies tie, the next rule decides which one to keep.
       </p>
 
       <div className="dialog-option">
@@ -126,6 +122,30 @@ export function KeepRuleModal({
                     className="full-w"
                   />
                 </div>
+                {criteria.length > 1 && (
+                  <div className="hover-reorder-btns">
+                    <button
+                      type="button"
+                      className="m3-icon-btn"
+                      aria-label={`Move level ${index + 1} up`}
+                      title="Move up"
+                      disabled={index === 0}
+                      onClick={() => reorderLevel(index, index - 1)}
+                    >
+                      <ChevronUpIcon className="icon-16" />
+                    </button>
+                    <button
+                      type="button"
+                      className="m3-icon-btn"
+                      aria-label={`Move level ${index + 1} down`}
+                      title="Move down"
+                      disabled={index === criteria.length - 1}
+                      onClick={() => reorderLevel(index, index + 1)}
+                    >
+                      <ChevronDownIcon className="icon-16" />
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
                   className="m3-icon-btn is-danger"
@@ -139,7 +159,7 @@ export function KeepRuleModal({
             );
           })}
 
-          {criteria.length < MAX_LEVELS && unused.length > 0 && (
+          {criteria.length < MAX_LEVELS && nextSuggestion !== null && (
             <button
               type="button"
               className="m3-btn m3-btn-tonal rule-add-btn"

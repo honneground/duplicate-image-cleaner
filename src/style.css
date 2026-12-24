@@ -2502,6 +2502,35 @@ body.is-reordering * {
   flex-shrink: 0;
 }
 
+.hover-reorder-btns {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hover-reorder-btns {
+    display: inline-flex;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms var(--md-sys-motion-effects-fast);
+  }
+
+  .rule-level-row:hover .hover-reorder-btns,
+  .rule-level-row:focus-within .hover-reorder-btns,
+  .folder-row:hover .hover-reorder-btns,
+  .folder-row:focus-within .hover-reorder-btns {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  body.is-reordering .hover-reorder-btns {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}
+
 .rule-add-btn {
   align-self: flex-start;
   margin-top: 4px;
