@@ -4,7 +4,7 @@ import { ScanHeroArt } from "./ScanHeroArt.tsx";
 
 export const IMAGE_CLEANER_CONFIG: CleanerAppConfig = {
   appName: "Duplicate Image Cleaner",
-  appVersion: "1.2.0",
+  appVersion: "1.2.1",
   slug: "duplicate-image-cleaner",
   repoSlug: "honneground/duplicate-image-cleaner",
   storagePrefix: "duplicate-image-cleaner",
@@ -23,42 +23,44 @@ export const IMAGE_CLEANER_CONFIG: CleanerAppConfig = {
   androidStorageMode: "media_images",
   scanModes: "standard_and_fast",
   standardDescription:
-    "Exact pixels · Images match when they show the same picture. The switches below choose which other details must match too",
+    "Exact pixels · Matches images showing the same picture across formats and metadata",
   detailsLabel: "Photo info",
   matchOptions: [
     {
       id: "color_profile",
-      title: "Color profile must match",
+      title: "Compare color profiles",
       description:
-        "Off (default): the embedded ICC profile is ignored, although it can make the same pixels look different on screen.",
+        "Keep images with different embedded ICC color profiles separate.",
       web: true,
     },
     {
       id: "photo_info",
-      title: "Photo info must match",
+      title: "Compare photo metadata",
       description:
-        "Off (default): capture date, location, camera, captions, and other EXIF, XMP, or IPTC data are ignored. On: TIFF images only match exact copies.",
+        "Keep images separate when EXIF, XMP, or IPTC metadata differs (TIFF matches exact copies only).",
       web: true,
     },
     {
       id: "file_format",
-      title: "File format must match",
-      description: "Off (default): the same picture saved as PNG, WebP, or BMP counts as a duplicate.",
+      title: "Compare file format",
+      description:
+        "Only match images saved in the same format (for example, PNG won't match WebP).",
       web: true,
     },
     {
       id: "animation_timing",
-      title: "Animation speed must match",
+      title: "Ignore animation speed",
       description:
-        "On (default): animations with the same frames but another speed are not duplicates. Still images are not affected.",
+        "Match animations with identical frames even when their playback speed differs.",
       web: true,
       defaultOn: true,
+      invert: true,
     },
     {
       id: "hidden_colors",
-      title: "Hidden colors must match",
+      title: "Compare hidden colors",
       description:
-        "Off (default): colors stored under fully transparent areas are ignored because they are never visible.",
+        "Include color data stored beneath fully transparent pixels.",
       web: false,
     },
   ],
