@@ -4,7 +4,7 @@ import { ScanHeroArt } from "./ScanHeroArt.tsx";
 
 export const IMAGE_CLEANER_CONFIG: CleanerAppConfig = {
   appName: "Duplicate Image Cleaner",
-  appVersion: "1.1.0",
+  appVersion: "1.1.1",
   slug: "duplicate-image-cleaner",
   repoSlug: "honneground/duplicate-image-cleaner",
   storagePrefix: "duplicate-image-cleaner",
