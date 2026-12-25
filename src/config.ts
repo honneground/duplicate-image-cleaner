@@ -22,7 +22,46 @@ export const IMAGE_CLEANER_CONFIG: CleanerAppConfig = {
     "Photos access is needed to scan and clean duplicate images.",
   androidStorageMode: "media_images",
   scanModes: "standard_and_fast",
-  standardDescription: "Exact pixels · Matches identical images across formats and metadata",
+  standardDescription:
+    "Exact pixels · Images match when they show the same picture. The switches below choose which other details must match too",
+  detailsLabel: "Photo info",
+  matchOptions: [
+    {
+      id: "color_profile",
+      title: "Color profile must match",
+      description:
+        "Off (default): the embedded ICC profile is ignored, although it can make the same pixels look different on screen.",
+      web: true,
+    },
+    {
+      id: "photo_info",
+      title: "Photo info must match",
+      description:
+        "Off (default): capture date, location, camera, captions, and other EXIF, XMP, or IPTC data are ignored. On: TIFF images only match exact copies.",
+      web: true,
+    },
+    {
+      id: "file_format",
+      title: "File format must match",
+      description: "Off (default): the same picture saved as PNG, WebP, or BMP counts as a duplicate.",
+      web: true,
+    },
+    {
+      id: "animation_timing",
+      title: "Animation speed must match",
+      description:
+        "On (default): animations with the same frames but another speed are not duplicates. Still images are not affected.",
+      web: true,
+      defaultOn: true,
+    },
+    {
+      id: "hidden_colors",
+      title: "Hidden colors must match",
+      description:
+        "Off (default): colors stored under fully transparent areas are ignored because they are never visible.",
+      web: false,
+    },
+  ],
   exactFileDescriptionNative: "Exact file · Matches identical bytes via file size and BLAKE3",
   exactFileDescriptionWeb: "Exact file · Matches identical bytes via file size and SHA-256",
   formatFilterMode: "formats",
@@ -65,7 +104,8 @@ export const IMAGE_CLEANER_CONFIG: CleanerAppConfig = {
       id: "tiff",
       label: "TIFF",
       extensions: ["tif", "tiff"],
-      description: "Standard TIFF images.",
+      description: "Single- and multi-page TIFF images; Standard mode compares every page.",
+      webStandardLimited: true,
     },
     {
       id: "avif",
@@ -79,6 +119,7 @@ export const IMAGE_CLEANER_CONFIG: CleanerAppConfig = {
       extensions: ["heic", "heif", "hif"],
       description:
         "Still and sequence HEIC/HEIF photos (pure Rust on native apps; Fast mode in browsers without native HEIC decoding).",
+      webStandardLimited: true,
     },
   ],
   legacyDefaultFormatIds: ["jpg", "png", "gif", "webp", "bmp", "tiff"],

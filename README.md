@@ -1,6 +1,6 @@
 # Duplicate Image Cleaner
 
-Find and safely remove images with identical decoded pixels across folders. Review which copies to keep, protect an existing library, and choose whether to send duplicates to Trash, delete them permanently, or move them to a quarantine folder. Runs completely offline without an account or a persistent index.
+Find and safely remove images with identical decoded pixels across folders. Review which copies to keep, protect an existing library, and choose whether to send duplicates to Trash, delete them permanently, or move them to a quarantine folder. Runs completely offline without an account. Fingerprints of scanned files are cached locally so that repeated scans are faster.
 
 ## Download
 
@@ -42,7 +42,10 @@ Try or install the offline-ready Progressive Web App directly from [GitHub Pages
 ## Features
 
 - **Two scan modes**: **Standard** (*Exact pixels*) compares oriented RGBA16 decoded pixels across animation frames (normalizing fully transparent pixels, ignoring filenames, metadata, compression, and formats); **Fast** (*Exact file*) pre-buckets by file size, skips empty files, and matches identical bytes via streaming BLAKE3.
-- **Folder modes**: **Duplicates** searches within and across folders (optionally including subfolders or hidden dot-entries); **Compare** locks protected reference libraries so only matching target files can be removed.
+- **You decide what counts as a duplicate**: Standard mode ignores differences you cannot see in the picture itself. **Settings → Scanning** chooses what else must match. On by default: animation speed. Off by default: color profile, photo info (EXIF/XMP/IPTC), file format, and colors hidden under full transparency (native apps only). Cleanup re-checks files with the same choices.
+- **Keeps the best-described copy**: the default keep rule, *Most Complete Info → First by Name*, prefers the copy with the most photo info filled in (date taken, location, camera, description, keywords, ...). Results shows which fields each copy has.
+- **Hard links** (several names of one stored file) are left out of the results. **Settings → Include hard links** lists them; removing one frees no space.
+- **Folder modes**: **Duplicates** searches within and across folders (optionally including subfolders or hidden files); **Compare** locks protected reference libraries so only matching target files can be removed.
 - **Retention & review controls**: Multi-level keep rules with tie-breaking across natural filename order (`24.jpg` over `42.jpg`, `2.png` over `10.png`), reverse order, file size (smallest/largest), path depth (shortest/longest folder hierarchy), oldest/newest modified time, folder priority, or manual selection. Supports **Undo**, search filtering, group thumbnails, first-frame preview with true aspect ratio, and **Open folder**.
 - **Portable self-install & updates**: Portable Windows `.exe` and Linux `.AppImage` builds offer one-click per-user installation in **Settings → About**, alongside live GitHub release update checks.
 - **Explicit cleanup actions**: Choose **Trash** (desktop, never falls back to permanent delete), **Delete** (permanent removal), or **Folder** (move to a separate quarantine folder with collision numbering), plus optional empty-subfolder pruning. Every match is rechecked before removal.

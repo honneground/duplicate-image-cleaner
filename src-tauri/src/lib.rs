@@ -1,11 +1,15 @@
+mod image_info;
 mod pixels;
 
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use duplicate_cleaner_core::{
-    accepts_extension_filter, AnalyzedFile, AndroidStorageMode, AppBrandConfig, FileAnalyzer,
-    FileMetrics, ScanMode,
+    accepts_extension_filter, AnalyzedFile, AndroidStorageMode, AppBrandConfig, CompareOptions,
+    FileAnalyzer, FileMetrics, ScanMode,
 };
-use pixels::{decode_image, is_supported_extension, read_image_dimensions};
+use pixels::{
+    fingerprint_image, is_heif_or_avif_magic, is_supported_extension, preview_data_url,
+    read_image_dimensions, square_thumbnail_data_url,
+};
 use std::{path::Path, sync::Arc};
 
 const LINUX_ICON_PNG: &[u8] = include_bytes!("../icons/128x128.png");
@@ -50,34 +54,27 @@ impl FileAnalyzer for ImageAnalyzer {
         mode == ScanMode::Fast
     }
 
-    fn analyze_standard(&self, path: &Path) -> Result<AnalyzedFile> {
-        let decoded = decode_image(path)?;
+    fn exclude_hardlinks(&self) -> bool {
+        true
+    }
+
+    fn analyze_standard(&self, path: &Path, compare: &CompareOptions) -> Result<AnalyzedFile> {
+        let image = fingerprint_image(path, compare)?;
         Ok(AnalyzedFile {
-            hash: decoded.hash(),
+            hash: image.hash,
             metrics: FileMetrics {
-                width: decoded.width,
-                height: decoded.height,
-                frames: decoded.frame_count,
+                width: image.width,
+                height: image.height,
+                frames: image.frame_count,
             },
         })
     }
 
-    fn verify_standard_pair(
-        &self,
-        keep_path: &Path,
-        keep_hash: blake3::Hash,
-        candidate_path: &Path,
-        candidate_hash: blake3::Hash,
-    ) -> Result<()> {
-        let first = decode_image(keep_path)?;
-        let second = decode_image(candidate_path)?;
-        ensure!(
-            first.hash() == keep_hash
-                && second.hash() == candidate_hash
-                && first.data == second.data,
-            "Decoded pixels changed since scan"
-        );
-        Ok(())
+    fn estimated_memory(&self, path: &Path) -> u64 {
+        let (width, height) = read_image_dimensions(path);
+        // Decoded frame plus the copy made while rotating; HEIF/AVIF also keep YUV planes.
+        let per_pixel = if is_heif_or_avif_magic(path) { 12 } else { 6 };
+        u64::from(width) * u64::from(height) * per_pixel
     }
 
     fn read_metrics(&self, path: &Path) -> FileMetrics {
@@ -89,12 +86,17 @@ impl FileAnalyzer for ImageAnalyzer {
         }
     }
 
+    fn details(&self, path: &Path) -> Option<Vec<String>> {
+        let bytes = std::fs::read(path).ok()?;
+        Some(image_info::photo_details(&bytes))
+    }
+
     fn thumbnail(&self, path: &Path, size: u32) -> Result<String> {
-        decode_image(path).and_then(|img| img.first_frame_square_thumbnail(size))
+        square_thumbnail_data_url(path, size)
     }
 
     fn preview(&self, path: &Path, max_w: u32, max_h: u32) -> Result<String> {
-        decode_image(path).and_then(|img| img.first_frame_thumbnail(max_w, max_h))
+        preview_data_url(path, max_w, max_h)
     }
 }
 
